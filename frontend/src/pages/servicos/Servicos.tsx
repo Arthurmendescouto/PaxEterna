@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import CadastroServicoModal from '../../components/servicos/CadastroServicoModal'
 import type { Servico } from '../../types/servico'
@@ -22,7 +22,10 @@ export default function Servicos({ onVoltar }: ServicosProps) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
 
-  const [busca, setBusca] = useState('')
+  const [consultaAberta, setConsultaAberta] = useState(false)
+  const [nome, setNome] = useState('')
+  const [descricao, setDescricao] = useState('')
+  const [consulta, setConsulta] = useState({ nome: '', descricao: '' })
   const [pagina, setPagina] = useState(1)
 
   const [cadastroAberto, setCadastroAberto] = useState(false)
@@ -35,26 +38,30 @@ export default function Servicos({ onVoltar }: ServicosProps) {
    * ==========================================================
    */
   useEffect(() => {
-    listarServicos()
-      .then(setServicos)
-      .catch((erroRequisicao: Error) => setErro(erroRequisicao.message))
-      .finally(() => setCarregando(false))
-  }, [])
+    let ativa = true
+    listarServicos(consulta)
+      .then((resultado) => { if (ativa) setServicos(resultado) })
+      .catch((erroRequisicao: Error) => { if (ativa) setErro(erroRequisicao.message) })
+      .finally(() => { if (ativa) setCarregando(false) })
+    return () => { ativa = false }
+  }, [consulta])
+
+  const carregarConsulta = (filtros: typeof consulta) => {
+    setCarregando(true)
+    setErro('')
+    setServicos([])
+    setPagina(1)
+    setConsulta(filtros)
+  }
 
   /*
    * ==========================================================
-   * FILTRO (nome) E PAGINAÇÃO
+   * PAGINAÇÃO
    * ==========================================================
    */
-  const servicosFiltrados = useMemo(() => {
-    const termo = busca.toLowerCase().trim()
-    if (!termo) return servicos
-    return servicos.filter((s) => s.nome.toLowerCase().includes(termo))
-  }, [busca, servicos])
-
-  const totalPaginas = Math.max(1, Math.ceil(servicosFiltrados.length / SERVICOS_POR_PAGINA))
+  const totalPaginas = Math.max(1, Math.ceil(servicos.length / SERVICOS_POR_PAGINA))
   const paginaAtual = Math.min(pagina, totalPaginas)
-  const servicosDaPagina = servicosFiltrados.slice(
+  const servicosDaPagina = servicos.slice(
     (paginaAtual - 1) * SERVICOS_POR_PAGINA,
     paginaAtual * SERVICOS_POR_PAGINA
   )
@@ -66,14 +73,13 @@ export default function Servicos({ onVoltar }: ServicosProps) {
    */
   const handleSalvarServico = async (dados: Omit<Servico, 'id'>) => {
     if (servicoEmEdicao) {
-      const atualizado = await atualizarServico(servicoEmEdicao.id, dados)
-      setServicos((atuais) => atuais.map((s) => (s.id === servicoEmEdicao.id ? atualizado : s)))
+      await atualizarServico(servicoEmEdicao.id, dados)
       setServicoEmEdicao(null)
     } else {
-      const criado = await cadastrarServico(dados)
-      setServicos((atuais) => [...atuais, criado])
+      await cadastrarServico(dados)
       setCadastroAberto(false)
     }
+    carregarConsulta({ ...consulta })
     setMensagemSucesso('Operação realizada com sucesso!')
   }
 
@@ -114,22 +120,15 @@ export default function Servicos({ onVoltar }: ServicosProps) {
 
         {/* PESQUISA + CADASTRO */}
         <div className="mb-6 flex flex-col gap-3 sm:flex-row">
-          <div className="relative flex-1">
-            <SearchIcon
-              fontSize="small"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-            <input
-              type="text"
-              value={busca}
-              onChange={(event) => {
-                setBusca(event.target.value)
-                setPagina(1)
-              }}
-              placeholder="Pesquisar por nome..."
-              className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setConsultaAberta(!consultaAberta)}
+            aria-expanded={consultaAberta}
+            className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-100"
+          >
+            <SearchIcon fontSize="small" />
+            Consultar
+          </button>
 
           <button
             type="button"
@@ -141,20 +140,52 @@ export default function Servicos({ onVoltar }: ServicosProps) {
           </button>
         </div>
 
+        {consultaAberta && (
+          <form
+            className="mb-6 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 sm:flex-row sm:items-end"
+            onSubmit={(event) => {
+              event.preventDefault()
+              carregarConsulta({ nome: nome.trim(), descricao: descricao.trim() })
+            }}
+          >
+            <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-gray-700">
+              Nome
+              <input
+                type="search"
+                value={nome}
+                onChange={(event) => setNome(event.target.value)}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+              />
+            </label>
+            <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-gray-700">
+              Descrição
+              <input
+                type="search"
+                value={descricao}
+                onChange={(event) => setDescricao(event.target.value)}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+              />
+            </label>
+            <button
+              type="submit"
+              className="cursor-pointer rounded-md bg-[#2d5082] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800"
+            >
+              Consultar
+            </button>
+          </form>
+        )}
+
         {/* ERRO */}
         {erro && (
-          <div className="mb-4 flex items-start justify-between gap-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
-            <span>{erro}</span>
-            <button type="button" onClick={() => setErro('')} aria-label="Fechar aviso" className="cursor-pointer text-red-400 hover:text-red-600">
-              ✕
-            </button>
+          <div className="mb-4 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+            {erro}
           </div>
         )}
 
         {/* QUANTIDADE */}
-        {!carregando && (
+        {!carregando && !erro && (
           <p className="mb-3 text-sm text-gray-600">
-            Exibindo <strong>{servicosFiltrados.length}</strong> serviço(s)
+            Exibindo <strong>{servicos.length}</strong> serviço(s)
           </p>
         )}
 
@@ -203,15 +234,9 @@ export default function Servicos({ onVoltar }: ServicosProps) {
           {/* CARREGANDO / LISTA VAZIA / SEM RESULTADO */}
           {carregando ? (
             <p className="px-6 py-12 text-center text-sm text-gray-500">Carregando serviços...</p>
-          ) : servicos.length === 0 ? (
-            !erro && (
-              <p className="px-6 py-12 text-center text-sm font-medium text-gray-700">
-                Não existem serviços cadastrados.
-              </p>
-            )
-          ) : servicosFiltrados.length === 0 && (
+          ) : !erro && servicos.length === 0 && (
             <p className="px-6 py-12 text-center text-sm font-medium text-gray-700">
-              Nenhum resultado encontrado!
+              Nenhum serviço encontrado!
             </p>
           )}
         </div>
