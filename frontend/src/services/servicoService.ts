@@ -102,3 +102,13 @@ export async function atualizarServico(id: number, dados: Omit<Servico, 'id'>): 
   const { servico } = await resposta.json()
   return normalizarServico(servico)
 }
+
+export async function excluirServico(id: number): Promise<void> {
+  if (USAR_MOCK) {
+    _servicos = _servicos.filter((servico) => servico.id !== id)
+    return
+  }
+
+  const resposta = await requisitar(`${API_URL}/servicos/${id}`, { method: 'DELETE' })
+  if (!resposta.ok) return tratarErro(resposta, 'Não foi possível excluir o serviço.')
+}
