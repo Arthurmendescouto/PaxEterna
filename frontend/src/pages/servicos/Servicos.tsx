@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 
 import CadastroServicoModal from '../../components/servicos/CadastroServicoModal'
 import type { Servico } from '../../types/servico'
-import { atualizarServico, cadastrarServico, listarServicos } from '../../services/servicoService'
+import { atualizarServico, cadastrarServico, excluirServico, listarServicos } from '../../services/servicoService'
 import { formatarValor } from '../../utils/formatadores'
 
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import AddIcon from '@mui/icons-material/Add'
 import EditIcon from '@mui/icons-material/Edit'
+import DeleteIcon from '@mui/icons-material/Delete'
 import SearchIcon from '@mui/icons-material/Search'
 import MedicalServicesIcon from '@mui/icons-material/MedicalServices'
 
@@ -30,6 +31,9 @@ export default function Servicos({ onVoltar }: ServicosProps) {
 
   const [cadastroAberto, setCadastroAberto] = useState(false)
   const [servicoEmEdicao, setServicoEmEdicao] = useState<Servico | null>(null)
+  const [servicoParaExcluir, setServicoParaExcluir] = useState<Servico | null>(null)
+  const [excluindo, setExcluindo] = useState(false)
+  const [erroExclusao, setErroExclusao] = useState('')
   const [mensagemSucesso, setMensagemSucesso] = useState('')
 
   /*
@@ -81,6 +85,27 @@ export default function Servicos({ onVoltar }: ServicosProps) {
     }
     carregarConsulta({ ...consulta })
     setMensagemSucesso('Operação realizada com sucesso!')
+  }
+
+  // [RF019] A API valida se o serviço ainda tem estoque antes de excluir.
+  const confirmarExclusao = async () => {
+    if (!servicoParaExcluir || excluindo) return
+
+    setExcluindo(true)
+    setErroExclusao('')
+    try {
+      await excluirServico(servicoParaExcluir.id)
+      setServicos((atuais) => atuais.filter((servico) => servico.id !== servicoParaExcluir.id))
+      setPagina(Math.min(paginaAtual, Math.max(1, Math.ceil((servicos.length - 1) / SERVICOS_POR_PAGINA))))
+      setMensagemSucesso('Serviço excluído com sucesso!')
+    } catch (erroRequisicao) {
+      setErroExclusao(erroRequisicao instanceof Error
+        ? erroRequisicao.message
+        : 'Não foi possível excluir o serviço.')
+    } finally {
+      setExcluindo(false)
+      setServicoParaExcluir(null)
+    }
   }
 
   /*
@@ -182,6 +207,15 @@ export default function Servicos({ onVoltar }: ServicosProps) {
           </div>
         )}
 
+        {erroExclusao && (
+          <div className="mb-4 flex items-start justify-between gap-3 rounded-md bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+            <span>{erroExclusao}</span>
+            <button type="button" onClick={() => setErroExclusao('')} aria-label="Fechar aviso de exclusão" className="cursor-pointer text-red-400 hover:text-red-600">
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* QUANTIDADE */}
         {!carregando && !erro && (
           <p className="mb-3 text-sm text-gray-600">
@@ -213,7 +247,7 @@ export default function Servicos({ onVoltar }: ServicosProps) {
                     </td>
                     <td className="px-5 py-4 text-gray-800">{formatarValor(servico.valor)}</td>
                     <td className="px-5 py-4">
-                      <div className="flex justify-center">
+                      <div className="flex justify-center gap-2">
                         <button
                           type="button"
                           onClick={() => setServicoEmEdicao(servico)}
@@ -222,6 +256,15 @@ export default function Servicos({ onVoltar }: ServicosProps) {
                           className="cursor-pointer rounded-md px-3 py-1.5 text-green-600 transition hover:bg-green-50"
                         >
                           <EditIcon fontSize="small" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setServicoParaExcluir(servico)}
+                          title="Deletar"
+                          aria-label={`Deletar serviço ${servico.nome}`}
+                          className="cursor-pointer rounded-md px-3 py-1.5 text-red-600 transition hover:bg-red-50"
+                        >
+                          <DeleteIcon fontSize="small" />
                         </button>
                       </div>
                     </td>
@@ -264,6 +307,54 @@ export default function Servicos({ onVoltar }: ServicosProps) {
           </div>
         )}
       </main>
+
+      {/* MODAL DE CONFIRMAÇÃO DE EXCLUSÃO */}
+      {servicoParaExcluir && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="titulo-excluir-servico"
+          aria-describedby="descricao-excluir-servico"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-xl bg-white shadow-xl">
+            <div className="flex items-center gap-3 px-6 py-5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-red-100">
+                <DeleteIcon className="text-red-600" />
+              </div>
+              <h2 id="titulo-excluir-servico" className="text-lg font-semibold text-gray-900">Excluir serviço</h2>
+            </div>
+            <div className="px-6 py-6">
+              <p id="descricao-excluir-servico" className="text-sm leading-6 text-gray-600">
+                Deseja realmente excluir este serviço?
+              </p>
+              <p className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-900">
+                {servicoParaExcluir.nome}
+              </p>
+            </div>
+            <div className="flex justify-end gap-3 bg-gray-50 px-6 py-4">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setServicoParaExcluir(null)}
+                disabled={excluindo}
+                className="cursor-pointer rounded-md border border-gray-300 bg-white px-5 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmarExclusao}
+                disabled={excluindo}
+                className="flex cursor-pointer items-center gap-2 rounded-md bg-red-600 px-5 py-2 text-sm font-medium text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <DeleteIcon fontSize="small" />
+                {excluindo ? 'Excluindo...' : 'Sim, excluir'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL DE SUCESSO */}
       {mensagemSucesso && (
