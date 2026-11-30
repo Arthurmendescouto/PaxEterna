@@ -46,10 +46,22 @@ async function requisitar(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-export async function listarServicos(): Promise<Servico[]> {
-  if (USAR_MOCK) return structuredClone(_servicos)
+export async function listarServicos({ nome = '', descricao = '' } = {}): Promise<Servico[]> {
+  if (USAR_MOCK) {
+    return structuredClone(_servicos.filter((servico) =>
+      servico.nome.toLowerCase().includes(nome.toLowerCase()) &&
+      servico.descricao.toLowerCase().includes(descricao.toLowerCase())
+    ))
+  }
 
-  const resposta = await requisitar(`${API_URL}/servicos`)
+  const parametros = new URLSearchParams()
+  if (nome) parametros.set('nome', nome)
+  if (descricao) parametros.set('descricao', descricao)
+  const query = parametros.toString()
+
+  const resposta = await requisitar(`${API_URL}/servicos${query ? `?${query}` : ''}`).catch(() => {
+    throw new Error('Erro de conexão. Tente novamente mais tarde.')
+  })
   if (!resposta.ok) return tratarErro(resposta, 'Não foi possível carregar os serviços.')
   const servicos: ServicoBackend[] = await resposta.json()
   return servicos.map(normalizarServico)
