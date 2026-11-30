@@ -72,9 +72,9 @@ export async function listarPagamentos(): Promise<Pagamento[]> {
 
 export async function listarVinculosPagamento(
   tipo: TipoPagamento,
-  cpf: string
+  cpf: string | null
 ): Promise<VinculoPagamento[]> {
-  const parametros = new URLSearchParams({ tipo, cpf })
+  const parametros = cpf === null ? new URLSearchParams({ tipo, semCliente: 'true' }) : new URLSearchParams({ tipo, cpf })
   const resposta = await requisitar(`${API_URL}/pagamentos/vinculos?${parametros}`)
   if (!resposta.ok) {
     return tratarErro(resposta, 'Não foi possível carregar compras ou contratos.')

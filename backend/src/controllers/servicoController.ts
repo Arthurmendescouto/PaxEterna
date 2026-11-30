@@ -1,6 +1,14 @@
 import { Request, Response } from "express";
 import * as servicoModel from "../models/servicoModel";
 
+export const listarServicos = async (_req: Request, res: Response) => {
+  try { return res.status(200).json(await servicoModel.listarServicos()); }
+  catch (error) {
+    console.error("Erro ao listar serviços:", error);
+    return res.status(500).json({ error: "Não foi possível listar os serviços." });
+  }
+};
+
 function validarServico(body: { nome?: unknown; valor?: unknown; descricao?: unknown } | null | undefined):
   servicoModel.ServicoInput | { error: string } {
   const { nome, valor, descricao } = body ?? {};

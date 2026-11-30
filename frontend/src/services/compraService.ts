@@ -1,4 +1,5 @@
 import type { Compra, CompraFormulario, ItemDisponivel, TipoItem } from '../types/compra'
+import { listarServicos } from './servicoService'
 
 const API_URL = 'http://localhost:3001/api'
 
@@ -74,20 +75,21 @@ async function requisitar(url: string, init?: RequestInit): Promise<Response> {
 
 /**
  * Lista os itens que podem entrar numa compra.
- * Por enquanto só produtos: o backend ainda não tem rota de serviços.
+ * Produtos e serviços cadastrados no backend.
  */
 export async function listarItensDisponiveis(): Promise<ItemDisponivel[]> {
   const resposta = await requisitar(`${API_URL}/produtos`)
   if (!resposta.ok) return tratarErro(resposta, 'Não foi possível carregar os itens disponíveis.')
 
   const produtos: ProdutoBackend[] = await resposta.json()
-  return produtos.map((produto) => ({
+  const servicos = await listarServicos()
+  return [...produtos.map((produto) => ({
     id: produto.id_produto,
     tipo: 'produto' as const,
     nome: produto.nome,
     valor: Number(produto.valor),
     estoque: Number(produto.quantidade),
-  }))
+  })), ...servicos.map((servico) => ({ id: servico.id, tipo: 'servico' as const, nome: servico.nome, valor: servico.valor, estoque: null }))]
 }
 
 /**

@@ -75,6 +75,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
   const [mensagemSucesso, setMensagemSucesso] = useState('')
   const [cpf, setCpf] = useState('')
   const [cpfValidado, setCpfValidado] = useState('')
+  const [semCliente, setSemCliente] = useState(false)
   const [consultandoCliente, setConsultandoCliente] = useState(false)
   const [erroCpf, setErroCpf] = useState('')
   const [nome, setNome] = useState('')
@@ -98,13 +99,13 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
   }, [])
 
   useEffect(() => {
-    if (!cadastroAberto || pagamentoEmEdicao || !tipoPagamento || !cpfValidado) {
+    if (!cadastroAberto || pagamentoEmEdicao || !tipoPagamento || (!cpfValidado && !semCliente)) {
       return
     }
 
     let cancelada = false
 
-    listarVinculosPagamento(tipoPagamento, cpfValidado)
+    listarVinculosPagamento(tipoPagamento, semCliente ? null : cpfValidado)
       .then((resultado) => {
         if (!cancelada) setVinculos(resultado)
       })
@@ -118,7 +119,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
     return () => {
       cancelada = true
     }
-  }, [cadastroAberto, pagamentoEmEdicao, tipoPagamento, cpfValidado])
+  }, [cadastroAberto, pagamentoEmEdicao, tipoPagamento, cpfValidado, semCliente])
 
   const pagamentosFiltrados = useMemo(() => {
     const termo = busca.trim().toLowerCase()
@@ -150,6 +151,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
     setPagamentoEmEdicao(null)
     setCpf('')
     setCpfValidado('')
+    setSemCliente(false)
     setConsultandoCliente(false)
     setErroCpf('')
     setNome('')
@@ -169,6 +171,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
   const abrirEdicao = (pagamento: Pagamento) => {
     requisicaoCpf.current += 1
     setPagamentoEmEdicao(pagamento)
+    setSemCliente(false)
     setCpf(formatarCpf(pagamento.cpf ?? ''))
     setCpfValidado(pagamento.cpf ?? '')
     setConsultandoCliente(false)
@@ -241,6 +244,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
 
     if (
       !pagamentoEmEdicao &&
+      !semCliente &&
       (!cpfValidado || cpfValidado !== somenteDigitos(cpf))
     ) {
       setErroFormulario('Consulte um CPF existente antes de salvar o pagamento.')
@@ -403,8 +407,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
         </div>
 
         <div className="mb-4 rounded-md bg-blue-50 px-4 py-3 text-sm text-blue-800">
-          Pagamentos carregados da API. Novos registros devem estar vinculados a uma compra ou
-          contrato ativo do cliente.
+          Vincule cada pagamento a uma compra ou a um contrato ativo.
         </div>
 
         {mensagemSucesso && (
@@ -590,9 +593,22 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                 </p>
               </div>
 
+              {!pagamentoEmEdicao && (
+                <label className="flex items-center gap-2 text-sm text-gray-700">
+                  <input type="checkbox" checked={semCliente} onChange={(event) => {
+                    const marcado = event.target.checked
+                    requisicaoCpf.current += 1
+                    setSemCliente(marcado)
+                    setCpf(''); setCpfValidado(''); setNome(''); setErroCpf('')
+                    setConsultandoCliente(false); setVinculos([]); setVinculoId(''); setErroFormulario('')
+                    setTipoPagamento(marcado ? 'avulso' : '')
+                    setCarregandoVinculos(marcado)
+                  }} /> Compra sem cliente cadastrado
+                </label>
+              )}
               <div>
                 <label htmlFor="pagamento-cpf" className="mb-1 block text-sm font-medium text-gray-700">
-                  CPF do cliente <span className="text-red-600">*</span>
+                  CPF do cliente {!semCliente && !pagamentoEmEdicao && <span className="text-red-600">*</span>}
                 </label>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <input
@@ -611,16 +627,16 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                       setVinculoId('')
                       setCarregandoVinculos(false)
                     }}
-                    readOnly={Boolean(pagamentoEmEdicao)}
+                    readOnly={Boolean(pagamentoEmEdicao) || semCliente}
                     inputMode="numeric"
                     autoComplete="off"
                     maxLength={14}
-                    required={!pagamentoEmEdicao}
+                    required={!pagamentoEmEdicao && !semCliente}
                     aria-describedby="pagamento-cpf-ajuda"
                     className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                     placeholder="000.000.000-00"
                   />
-                  {!pagamentoEmEdicao && (
+                  {!pagamentoEmEdicao && !semCliente && (
                     <button
                       type="button"
                       onClick={consultarClientePorCpf}
@@ -634,7 +650,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                 <p id="pagamento-cpf-ajuda" className="mt-1 text-xs text-gray-500">
                   {pagamentoEmEdicao
                     ? 'O pagamento permanece vinculado ao cliente e registro originais.'
-                    : 'O nome será preenchido após confirmar um CPF cadastrado.'}
+                    : semCliente ? 'Selecione uma compra sem cliente vinculado.' : 'O nome será preenchido após confirmar um CPF cadastrado.'}
                 </p>
                 {erroCpf && (
                   <p className="mt-1 text-sm text-red-700" role="alert">
@@ -715,7 +731,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                     setCarregandoVinculos(Boolean(tipoValido && cpfValidado))
                     setErroFormulario('')
                   }}
-                  disabled={Boolean(pagamentoEmEdicao)}
+                  disabled={Boolean(pagamentoEmEdicao) || semCliente}
                   required
                   className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                 >
@@ -736,7 +752,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                     O vínculo original não pode ser alterado.
                   </p>
                 </div>
-              ) : tipoPagamento && cpfValidado ? (
+              ) : tipoPagamento && (cpfValidado || semCliente) ? (
                 <div>
                   <label htmlFor="pagamento-vinculo" className="mb-1 block text-sm font-medium text-gray-700">
                     {tipoPagamento === 'avulso' ? 'Compra' : 'Contrato ativo'}{' '}
@@ -764,7 +780,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                           : 'Selecione uma opção'}
                     </option>
                     {vinculos.map((vinculo) => (
-                      <option key={vinculo.id} value={vinculo.id}>
+                      <option key={vinculo.id} value={vinculo.id} disabled={tipoPagamento === 'avulso' && vinculo.valor <= 0}>
                         {tipoPagamento === 'avulso' ? 'Compra' : 'Contrato'} #{vinculo.id}
                         {' · '}
                         {formatarData(vinculo.dataInicio)}
@@ -773,17 +789,18 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                           : ''}
                         {' · '}
                         {formatarValor(vinculo.valor)}
+                        {tipoPagamento === 'avulso' && vinculo.valor <= 0 ? ' · sem saldo disponível' : ''}
                       </option>
                     ))}
                   </select>
                   {!carregandoVinculos && vinculos.length === 0 && (
                     <p className="mt-1 text-xs text-amber-700">
-                      Não há {tipoPagamento === 'avulso' ? 'compras' : 'contratos ativos'} para este CPF.
+                      Não há {tipoPagamento === 'avulso' ? 'compras' : 'contratos ativos'} {semCliente ? 'sem cliente' : 'para este CPF'}.
                     </p>
                   )}
                   {vinculos.length > 0 && (
                     <p className="mt-1 text-xs text-gray-500">
-                      O valor é preenchido com o valor do vínculo e pode ser ajustado.
+                      O valor é preenchido com o saldo disponível da compra ou o valor do contrato e pode ser ajustado.
                     </p>
                   )}
                 </div>
