@@ -26,16 +26,16 @@ export interface VinculoPagamento extends RowDataPacket {
 
 export async function buscarVinculosPagamento(
   tipo: TipoPagamento,
-  cpf: string
+  cpf: string | null
 ): Promise<VinculoPagamento[]> {
   const consulta =
     tipo === "avulso"
       ? `SELECT id_compra AS id,
-                valor_total AS valor,
+                (valor_total - COALESCE((SELECT SUM(valor) FROM Pagamento_avulso WHERE fk_Compra_id_compra = Compra.id_compra AND status != 'cancelado'), 0)) AS valor,
                 DATE_FORMAT(data_compra, '%Y-%m-%d') AS data_inicio,
                 NULL AS data_termino
            FROM Compra
-          WHERE fk_Cliente_cpf = ?
+          WHERE fk_Cliente_cpf <=> ?
           ORDER BY id_compra DESC`
       : `SELECT id_contrato AS id,
                 valor_contrato AS valor,
@@ -127,16 +127,49 @@ export interface PagamentoInput {
   status: StatusPagamento;
 }
 
+export class PagamentoErro extends Error {
+  constructor(public readonly codigo: "COMPRA_NAO_ENCONTRADA" | "SALDO_INSUFICIENTE") {
+    super(codigo);
+  }
+}
+
+async function verificarSaldo(
+  connection: Awaited<ReturnType<typeof pool.getConnection>>,
+  idCompra: number, valor: number, status: StatusPagamento, idExcluir = 0
+) {
+  const [compras] = await connection.execute<RowDataPacket[]>(
+    "SELECT valor_total FROM Compra WHERE id_compra = ? FOR UPDATE", [idCompra]
+  );
+  if (!compras.length) throw new PagamentoErro("COMPRA_NAO_ENCONTRADA");
+  const [totais] = await connection.execute<RowDataPacket[]>(
+    "SELECT COALESCE(SUM(valor), 0) AS total FROM Pagamento_avulso WHERE fk_Compra_id_compra = ? AND status != 'cancelado' AND id_pagamento != ?",
+    [idCompra, idExcluir]
+  );
+  const centavos = (n: number | string) => Math.round(Number(n) * 100);
+  if (status !== "cancelado" && centavos(totais[0].total) + centavos(valor) > centavos(compras[0].valor_total)) {
+    throw new PagamentoErro("SALDO_INSUFICIENTE");
+  }
+}
+
 export async function criarPagamento(input: PagamentoInput): Promise<Pagamento | null> {
   const { tipo, fk_id, valor, dataPagamento, formaPagamento, status } = input;
 
   if (tipo === "avulso") {
-    const [result]: any = await pool.execute(
-      `INSERT INTO Pagamento_avulso (fk_Compra_id_compra, valor, data_pagamento, forma_pagamento, status)
-       VALUES (?, ?, ?, ?, ?)`,
-      [fk_id, valor, dataPagamento || null, formaPagamento || null, status]
-    );
-    return buscarPagamentoPorId("avulso", result.insertId);
+    const connection = await pool.getConnection();
+    let id: number;
+    try {
+      await connection.beginTransaction();
+      await verificarSaldo(connection, fk_id, valor, status);
+      const [result] = await connection.execute<ResultSetHeader>(
+        `INSERT INTO Pagamento_avulso (fk_Compra_id_compra, valor, data_pagamento, forma_pagamento, status)
+         VALUES (?, ?, ?, ?, ?)`,
+        [fk_id, valor, dataPagamento || null, formaPagamento || null, status]
+      );
+      id = result.insertId;
+      await connection.commit();
+    } catch (error) { await connection.rollback(); throw error; }
+    finally { connection.release(); }
+    return buscarPagamentoPorId("avulso", id);
   } else {
     const [result]: any = await pool.execute(
       `INSERT INTO Pagamento_contrato (fk_Contrato_id_contrato, valor, data_pagamento, forma_pagamento, status)
@@ -155,12 +188,21 @@ export async function atualizarPagamento(
   const { valor, dataPagamento, formaPagamento, status } = input;
 
   if (tipo === "avulso") {
-    await pool.execute(
-      `UPDATE Pagamento_avulso
-          SET valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ?
-        WHERE id_pagamento = ?`,
-      [valor, dataPagamento || null, formaPagamento || null, status, idPagamento]
-    );
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [rows] = await connection.execute<RowDataPacket[]>(
+        "SELECT fk_Compra_id_compra AS id FROM Pagamento_avulso WHERE id_pagamento = ?", [idPagamento]
+      );
+      if (!rows.length) { await connection.rollback(); return null; }
+      await verificarSaldo(connection, rows[0].id, valor, status, idPagamento);
+      await connection.execute(
+        `UPDATE Pagamento_avulso SET valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ? WHERE id_pagamento = ?`,
+        [valor, dataPagamento || null, formaPagamento || null, status, idPagamento]
+      );
+      await connection.commit();
+    } catch (error) { await connection.rollback(); throw error; }
+    finally { connection.release(); }
   } else {
     await pool.execute(
       `UPDATE Pagamento_contrato

@@ -3,7 +3,7 @@ import type { Servico } from '../types/servico'
 // ⚠️  MOCK ATIVO — quando o backend de serviços estiver pronto,
 //     substitua o corpo de cada função por fetch real (ver produtoService.ts)
 //     e troque USAR_MOCK para false.
-const USAR_MOCK = true
+const USAR_MOCK = false
 
 let _servicos: Servico[] = [
   { id: 1, nome: 'Tanatopraxia', descricao: 'Preparação e conservação do corpo.', valor: 800 },

@@ -100,6 +100,9 @@ function responderErroCompra(error: unknown, res: Response) {
     case "VALOR_TOTAL_EXCEDIDO":
       res.status(400).json({ error: "O valor total da compra excede o limite permitido." });
       break;
+    case "COMPRA_COM_PAGAMENTO":
+      res.status(409).json({ error: "Não é possível alterar ou remover a compra enquanto houver pagamentos vinculados." });
+      break;
   }
   return true;
 }
@@ -171,6 +174,7 @@ export async function excluirCompra(req: Request, res: Response) {
 
     return res.status(200).json({ message: "Compra removida com sucesso." });
   } catch (error) {
+    if (responderErroCompra(error, res)) return;
     if (
       error instanceof Error &&
       "code" in error &&

@@ -147,10 +147,10 @@ export async function buscarCliente(req: Request, res: Response) {
     if (cpfInvalido) {
       return res
         .status(400)
-        .json({ message: "CPF inválido! Use o formato: 000.000.000-00" });
+        .json({ message: "CPF inválido. Confira os 11 dígitos e os dígitos verificadores." });
     }
     if (!cliente) {
-      return res.status(404).json({ message: "Nenhum resultado encontrado!" });
+      return res.status(404).json({ message: "Nenhum cliente ativo cadastrado para este CPF." });
     }
 
     return res.status(200).json(cliente);

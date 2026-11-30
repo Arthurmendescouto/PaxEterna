@@ -1,5 +1,10 @@
-import { ResultSetHeader } from "mysql2";
+import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { pool } from "../config/db";
+
+export async function listarServicos() {
+  const [rows] = await pool.query<RowDataPacket[]>("SELECT id_recurso, nome, descricao, valor FROM Recurso WHERE tipo = 'servico' ORDER BY nome, id_recurso");
+  return rows;
+}
 
 export interface ServicoInput {
   nome: string;

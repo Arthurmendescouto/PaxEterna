@@ -20,6 +20,7 @@ interface CompraRow extends RowDataPacket {
   fk_Cliente_cpf: string | null;
   data_compra: string;
   valor_total: string;
+  status_pagamento: "pendente" | "pago";
   id_item_compra: number | null;
   item_id: number | null;
   item_tipo: TipoItemCompra | null;
@@ -36,6 +37,7 @@ export class CompraErro extends Error {
       | "ITEM_NAO_ENCONTRADO"
       | "ESTOQUE_INSUFICIENTE"
       | "VALOR_TOTAL_EXCEDIDO"
+      | "COMPRA_COM_PAGAMENTO"
   ) {
     super(codigo);
     this.name = "CompraErro";
@@ -47,6 +49,7 @@ export interface Compra {
   fk_Cliente_cpf: string | null;
   data_compra: string;
   valor_total: string;
+  statusPagamento: "pendente" | "pago";
   itens: {
     itemId: number;
     tipo: TipoItemCompra;
@@ -62,6 +65,7 @@ async function buscarCompras(idCompra?: number): Promise<Compra[]> {
             c.fk_Cliente_cpf,
             DATE_FORMAT(c.data_compra, '%Y-%m-%d') AS data_compra,
             c.valor_total,
+            CASE WHEN c.valor_total > 0 AND COALESCE((SELECT SUM(pa.valor) FROM Pagamento_avulso pa WHERE pa.fk_Compra_id_compra = c.id_compra AND pa.status = 'pago'), 0) >= c.valor_total THEN 'pago' ELSE 'pendente' END AS status_pagamento,
             i.id_item_compra,
             COALESCE(p.id_produto, r.id_recurso) AS item_id,
             CASE WHEN i.fk_Produto_id_produto IS NOT NULL THEN 'produto'
@@ -87,6 +91,7 @@ async function buscarCompras(idCompra?: number): Promise<Compra[]> {
         fk_Cliente_cpf: row.fk_Cliente_cpf,
         data_compra: row.data_compra,
         valor_total: row.valor_total,
+        statusPagamento: row.status_pagamento,
         itens: [],
       };
       compras.set(row.id_compra, compra);
@@ -231,6 +236,12 @@ export async function atualizarCompra(
     );
     if (compras.length === 0) throw new CompraErro("COMPRA_NAO_ENCONTRADA");
 
+    const [pagamentos] = await connection.execute<RowDataPacket[]>(
+      "SELECT id_pagamento FROM Pagamento_avulso WHERE fk_Compra_id_compra = ? AND status != 'cancelado' LIMIT 1",
+      [idCompra]
+    );
+    if (pagamentos.length) throw new CompraErro("COMPRA_COM_PAGAMENTO");
+
     await validarCliente(connection, dados.cpfCliente);
 
     const [itensAntigos] = await connection.execute<RowDataPacket[]>(
@@ -274,10 +285,20 @@ export async function atualizarCompra(
 }
 
 export async function removerCompra(idCompra: number): Promise<boolean> {
-  const [result] = await pool.execute<ResultSetHeader>(
-    "DELETE FROM Compra WHERE id_compra = ?",
-    [idCompra],
-  );
-
-  return result.affectedRows > 0;
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [compras] = await connection.execute<RowDataPacket[]>("SELECT id_compra FROM Compra WHERE id_compra = ? FOR UPDATE", [idCompra]);
+    if (!compras.length) { await connection.rollback(); return false; }
+    const [pagamentos] = await connection.execute<RowDataPacket[]>("SELECT id_pagamento FROM Pagamento_avulso WHERE fk_Compra_id_compra = ? LIMIT 1", [idCompra]);
+    if (pagamentos.length) throw new CompraErro("COMPRA_COM_PAGAMENTO");
+    const [itens] = await connection.execute<RowDataPacket[]>("SELECT fk_Produto_id_produto AS id, quantidade FROM Item_compra WHERE fk_Compra_id_compra = ? AND fk_Produto_id_produto IS NOT NULL", [idCompra]);
+    for (const item of itens) {
+      await connection.execute("UPDATE Produto SET quantidade = quantidade + ? WHERE id_produto = ?", [item.quantidade, item.id]);
+    }
+    await connection.execute("DELETE FROM Compra WHERE id_compra = ?", [idCompra]);
+    await connection.commit();
+    return true;
+  } catch (error) { await connection.rollback(); throw error; }
+  finally { connection.release(); }
 }

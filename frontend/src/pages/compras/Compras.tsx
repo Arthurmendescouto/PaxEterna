@@ -17,6 +17,7 @@ import ShoppingCartIcon from '@mui/icons-material/ShoppingCart'
 import SearchIcon from '@mui/icons-material/Search'
 import DeleteIcon from '@mui/icons-material/Delete'
 import EditIcon from '@mui/icons-material/Edit'
+import VisibilityIcon from '@mui/icons-material/Visibility'
 
 type ComprasProps = {
   onVoltar?: () => void
@@ -40,6 +41,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
 
   const [cadastroAberto, setCadastroAberto] = useState(false)
   const [compraEmEdicao, setCompraEmEdicao] = useState<Compra | null>(null)
+  const [compraSelecionada, setCompraSelecionada] = useState<Compra | null>(null)
   const [compraParaRemover, setCompraParaRemover] = useState<Compra | null>(null)
   const [removendo, setRemovendo] = useState(false)
 
@@ -71,7 +73,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
     return compras.filter((compra) => {
       if (String(compra.id).includes(termo)) return true
       if (compra.cpfCliente) {
-        if (compra.cpfCliente.includes(termoDigitos)) return true
+        if (termoDigitos && compra.cpfCliente.includes(termoDigitos)) return true
         if (formatarCpf(compra.cpfCliente).includes(termo)) return true
       }
       return false
@@ -290,6 +292,9 @@ export default function Compras({ onVoltar }: ComprasProps) {
                     <td className="px-5 py-4 text-gray-600">{formatarData(compra.dataCompra)}</td>
                     <td className="px-5 py-4">
                       <div className="flex justify-center gap-1">
+                        <button type="button" onClick={() => setCompraSelecionada(compra)} title="Ver detalhes" aria-label={`Ver detalhes da compra ${compra.id}`} className="cursor-pointer rounded-md px-3 py-1.5 text-blue-600 hover:bg-blue-50">
+                          <VisibilityIcon fontSize="small" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => abrirAtualizacao(compra)}
@@ -442,6 +447,23 @@ export default function Compras({ onVoltar }: ComprasProps) {
                 Fechar
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {compraSelecionada && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" role="dialog" aria-modal="true" aria-labelledby="detalhes-compra-titulo">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+            <h2 id="detalhes-compra-titulo" className="text-lg font-semibold">Detalhes da compra #{compraSelecionada.id}</h2>
+            <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+              <div><dt className="text-gray-500">CPF do cliente</dt><dd>{compraSelecionada.cpfCliente ? formatarCpf(compraSelecionada.cpfCliente) : '—'}</dd></div>
+              <div><dt className="text-gray-500">Data da compra</dt><dd>{formatarData(compraSelecionada.dataCompra)}</dd></div>
+              <div><dt className="text-gray-500">Valor total</dt><dd>{formatarValor(compraSelecionada.valorTotal)}</dd></div>
+              <div><dt className="text-gray-500">Status do pagamento</dt><dd>{compraSelecionada.statusPagamento === 'pago' ? 'Pago' : 'Pendente'}</dd></div>
+            </dl>
+            <h3 className="mt-6 font-semibold">Itens</h3>
+            <div className="mt-2 space-y-3">{compraSelecionada.itens.map(item => <div key={`${item.tipo}:${item.itemId}`} className="rounded border border-gray-200 p-3 text-sm"><p className="font-medium">{item.nome} (#{item.itemId})</p><p>Tipo: {item.tipo} · Quantidade: {item.quantidade}</p><p>Preço unitário: {formatarValor(item.precoUnitario)} · Subtotal: {formatarValor(item.subtotal)}</p></div>)}</div>
+            <div className="mt-6 flex justify-end"><button type="button" onClick={() => setCompraSelecionada(null)} className="rounded-md bg-[#2d5082] px-5 py-2 text-sm text-white">Fechar</button></div>
           </div>
         </div>
       )}
