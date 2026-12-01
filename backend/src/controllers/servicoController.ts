@@ -1,11 +1,22 @@
 import { Request, Response } from "express";
 import * as servicoModel from "../models/servicoModel";
 
-export const listarServicos = async (_req: Request, res: Response) => {
-  try { return res.status(200).json(await servicoModel.listarServicos()); }
-  catch (error) {
+// [RF020] Lista o catálogo ou consulta por nome e descrição.
+export const listarServicos = async (req: Request, res: Response) => {
+  const { nome, descricao } = req.query;
+  if (
+    (nome !== undefined && typeof nome !== "string") ||
+    (descricao !== undefined && typeof descricao !== "string")
+  ) {
+    return res.status(400).json({ error: "Filtros de serviço inválidos." });
+  }
+
+  try {
+    const servicos = await servicoModel.listarServicos(nome?.trim(), descricao?.trim());
+    return res.status(200).json(servicos);
+  } catch (error) {
     console.error("Erro ao listar serviços:", error);
-    return res.status(500).json({ error: "Não foi possível listar os serviços." });
+    return res.status(500).json({ error: "Erro de conexão. Tente novamente mais tarde." });
   }
 };
 
