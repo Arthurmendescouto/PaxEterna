@@ -1,8 +1,16 @@
 import { ResultSetHeader, RowDataPacket } from "mysql2";
 import { pool } from "../config/db";
 
-export async function listarServicos() {
-  const [rows] = await pool.query<RowDataPacket[]>("SELECT id_recurso, nome, descricao, valor FROM Recurso WHERE tipo = 'servico' ORDER BY nome, id_recurso");
+export async function listarServicos(nome = "", descricao = "") {
+  const [rows] = await pool.execute<RowDataPacket[]>(
+    `SELECT id_recurso, nome, descricao, valor
+       FROM Recurso
+      WHERE tipo = 'servico'
+        AND (? = '' OR LOCATE(LOWER(?), LOWER(nome)) > 0)
+        AND (? = '' OR LOCATE(LOWER(?), LOWER(descricao)) > 0)
+      ORDER BY nome, id_recurso`,
+    [nome, nome, descricao, descricao],
+  );
   return rows;
 }
 
