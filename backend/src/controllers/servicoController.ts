@@ -84,3 +84,38 @@ export const atualizarServico = async (req: Request, res: Response) => {
     return res.status(500).json({ error: "Erro de conexão. Tente novamente mais tarde." });
   }
 };
+
+// [RF019] Exclui um serviço sem unidades em estoque.
+export const excluirServico = async (req: Request, res: Response) => {
+  const { id_recurso } = req.params;
+  const idRecurso = Number(id_recurso);
+  if (!/^\d+$/.test(id_recurso) || !Number.isSafeInteger(idRecurso) || idRecurso <= 0) {
+    return res.status(400).json({ error: "Identificador de serviço inválido." });
+  }
+
+  try {
+    const resultado = await servicoModel.removerServico(idRecurso);
+    if (resultado === "nao_encontrado") {
+      return res.status(404).json({ error: "Serviço não encontrado." });
+    }
+    if (resultado === "em_estoque") {
+      return res.status(409).json({
+        error: "Não é possível excluir: este serviço ainda possui unidades em estoque!",
+      });
+    }
+    return res.status(200).json({ message: "Serviço excluído com sucesso!" });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ER_ROW_IS_REFERENCED_2" || error.code === "ER_ROW_IS_REFERENCED")
+    ) {
+      return res.status(409).json({
+        error: "Não é possível excluir este serviço porque existem registros vinculados a ele.",
+      });
+    }
+
+    console.error("Erro ao excluir serviço:", error);
+    return res.status(500).json({ error: "Erro de conexão. Tente novamente mais tarde." });
+  }
+};
