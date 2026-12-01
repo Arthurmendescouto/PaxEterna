@@ -46,3 +46,35 @@ export async function atualizarServico(
 
   return { id_recurso: idRecurso, nome, valor, descricao };
 }
+
+export async function removerServico(
+  idRecurso: number,
+): Promise<"removido" | "nao_encontrado" | "em_estoque"> {
+  const conexao = await pool.getConnection();
+  try {
+    await conexao.beginTransaction();
+    const [servicos] = await conexao.execute<(RowDataPacket & { quantidade: number })[]>(
+      `SELECT quantidade FROM Recurso
+        WHERE id_recurso = ? AND tipo = 'servico'
+        FOR UPDATE`,
+      [idRecurso],
+    );
+    const servico = servicos[0];
+    if (!servico || servico.quantidade > 0) {
+      await conexao.rollback();
+      return servico ? "em_estoque" : "nao_encontrado";
+    }
+
+    await conexao.execute(
+      "DELETE FROM Recurso WHERE id_recurso = ? AND tipo = 'servico'",
+      [idRecurso],
+    );
+    await conexao.commit();
+    return "removido";
+  } catch (error) {
+    await conexao.rollback();
+    throw error;
+  } finally {
+    conexao.release();
+  }
+}
