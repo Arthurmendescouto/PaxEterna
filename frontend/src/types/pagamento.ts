@@ -7,15 +7,15 @@ export type FormaPagamento =
   | 'pix'
   | 'boleto'
 
-export type StatusPagamento = 'pago' | 'cancelado' | 'pendente'
+export type StatusPagamento = 'pago' | 'cancelado'
 
 export interface Pagamento {
   id: number
   tipo: TipoPagamento
   valor: number
-  formaPagamento: FormaPagamento | null
+  formaPagamento: FormaPagamento
   status: StatusPagamento
-  dataPagamento: string | null
+  dataPagamento: string
   idCompra: number | null
   idContrato: number | null
   cpf: string | null
@@ -32,9 +32,10 @@ export interface VinculoPagamento {
 export interface PagamentoFormulario {
   tipo: TipoPagamento
   fk_id: number
+  cpfPagador?: string | null
   valor: number
-  dataPagamento: string | null
-  formaPagamento: FormaPagamento | null
+  dataPagamento: string
+  formaPagamento: FormaPagamento
   status: StatusPagamento
 }
 

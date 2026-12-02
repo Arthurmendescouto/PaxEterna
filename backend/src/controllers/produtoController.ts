@@ -144,6 +144,7 @@ export const buscarProduto = async (req: Request, res: Response) => {
 export const buscarProdutos = async (req: Request, res: Response) => {
   try {
     const produtos = await produtoModel.buscarTodosProdutos();
+    res.setHeader("Cache-Control", "no-store");
     return res.status(200).json(produtos);
   } catch (error) {
     console.error("Erro ao buscar produtos:", error);

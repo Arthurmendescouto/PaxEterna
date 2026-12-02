@@ -14,7 +14,7 @@ type PagamentoBackend = {
   valor: string
   forma_pagamento: Pagamento['formaPagamento']
   status: Pagamento['status']
-  data_pagamento: string | null
+  data_pagamento: string
   id_compra: number | null
   id_contrato: number | null
   cpf: string | null
@@ -74,7 +74,8 @@ export async function listarVinculosPagamento(
   tipo: TipoPagamento,
   cpf: string | null
 ): Promise<VinculoPagamento[]> {
-  const parametros = cpf === null ? new URLSearchParams({ tipo, semCliente: 'true' }) : new URLSearchParams({ tipo, cpf })
+  const parametros = new URLSearchParams({ tipo })
+  if (cpf !== null) parametros.set('cpf', cpf)
   const resposta = await requisitar(`${API_URL}/pagamentos/vinculos?${parametros}`)
   if (!resposta.ok) {
     return tratarErro(resposta, 'Não foi possível carregar compras ou contratos.')

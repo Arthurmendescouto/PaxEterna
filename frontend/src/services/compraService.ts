@@ -21,6 +21,7 @@ type CompraBackend = {
   fk_Cliente_cpf: string | null
   data_compra: string
   valor_total: string
+  valor_pago: string
   itens?: ItemCompraBackend[]
   statusPagamento?: 'pendente' | 'pago'
 }
@@ -49,6 +50,7 @@ function normalizarCompra(compra: CompraBackend): Compra {
       }
     }),
     valorTotal: Number(compra.valor_total),
+    valorPago: Number(compra.valor_pago),
     statusPagamento: compra.statusPagamento,
   }
 }
@@ -78,7 +80,7 @@ async function requisitar(url: string, init?: RequestInit): Promise<Response> {
  * Produtos e serviços cadastrados no backend.
  */
 export async function listarItensDisponiveis(): Promise<ItemDisponivel[]> {
-  const resposta = await requisitar(`${API_URL}/produtos`)
+  const resposta = await requisitar(`${API_URL}/produtos`, { cache: 'no-store' })
   if (!resposta.ok) return tratarErro(resposta, 'Não foi possível carregar os itens disponíveis.')
 
   const produtos: ProdutoBackend[] = await resposta.json()

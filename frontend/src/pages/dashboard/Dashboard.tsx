@@ -15,11 +15,12 @@ type DashboardProps = {
 }
 
 type Modulo = {
-  // Mantém os módulos disponíveis aqui independentes da união de telas ainda
+  // Mantém a configuração da dashboard independente da união de telas ainda
   // não atualizada no tipo de navegação.
   id: string
   titulo: string
   descricao: string
+  disponivel?: boolean
   icone: React.ElementType
   corIcone: string
   corFundo: string
@@ -72,6 +73,7 @@ const modulos: Modulo[] = [
     id: 'contrato',
     titulo: 'Contratos',
     descricao: 'Planos de assistência familiar',
+    disponivel: false,
     icone: DescriptionIcon,
     corIcone: 'text-indigo-600',
     corFundo: 'bg-indigo-100',
@@ -80,6 +82,7 @@ const modulos: Modulo[] = [
     id: 'dependentes',
     titulo: 'Dependentes',
     descricao: 'Beneficiários dos contratos',
+    disponivel: false,
     icone: GroupIcon,
     corIcone: 'text-pink-600',
     corFundo: 'bg-pink-100',
@@ -88,96 +91,64 @@ const modulos: Modulo[] = [
 
 export default function Dashboard({ onNavegar }: DashboardProps) {
   return (
-    <div className="min-h-screen bg-slate-50">
-
-      {/* =====================================================
-          CABEÇALHO
-      ====================================================== */}
-      <header className="bg-[#2d5082] text-white shadow">
-        <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-6 sm:px-6 lg:px-8">
-
-          <img
-            src={logo}
-            alt="Logo PaxEterna"
-            className="h-12 w-auto"
-          />
-
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50">
+      <header className="bg-gradient-to-r from-[#1e3a5f] to-[#2d5082] text-white shadow-lg">
+        <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-5 sm:px-6 lg:px-8">
+          <img src={logo} alt="Logo PaxEterna" className="h-12 w-auto" />
           <div>
-            <h1 className="text-2xl font-bold leading-tight">
-              PaxEterna
-            </h1>
-
-            <p className="text-sm text-blue-100">
-              Management System
-            </p>
+            <h1 className="text-2xl font-bold leading-tight tracking-tight">PaxEterna</h1>
+            <p className="text-sm text-blue-100">Sistema de gestão</p>
           </div>
-
         </div>
       </header>
 
-      {/* =====================================================
-          CONTEÚDO
-      ====================================================== */}
-      <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <section className="mt-2">
+          <div className="mb-5 border-b border-slate-200 pb-4">
+            <div>
 
-        <h2 className="mb-6 text-lg font-semibold text-slate-800">
-          Módulos
-        </h2>
+            </div>
+          </div>
 
-        {/* ===================================================
-            CARDS DOS MÓDULOS
-        ==================================================== */}
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {modulos.map((modulo) => {
+              const Icone = modulo.icone
+              const disponivel = modulo.disponivel !== false
 
-          {modulos.map((modulo) => {
-            const Icone = modulo.icone
-
-            return (
-              <button
-                key={modulo.id}
-                type="button"
-                onClick={() => onNavegar(modulo.id as Tela)}
-                className="group flex cursor-pointer items-center gap-4 rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-[#2d5082] hover:shadow-md"
-              >
-
-                {/* =================================================
-                    ÍCONE
-                ================================================== */}
-                <span
-                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl ${modulo.corFundo} transition duration-200 group-hover:scale-105`}
+              return (
+                <button
+                  key={modulo.id}
+                  type="button"
+                  disabled={!disponivel}
+                  onClick={() => onNavegar(modulo.id as Tela)}
+                  className={disponivel
+                    ? 'group flex cursor-pointer items-center gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-[#2d5082]/50 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2d5082]'
+                    : 'flex cursor-not-allowed items-center gap-4 rounded-2xl border border-slate-200 bg-slate-100/80 p-5 text-left opacity-75'}
                 >
-                  <Icone
-                    className={modulo.corIcone}
-                    sx={{ fontSize: 30 }}
-                  />
-                </span>
-
-                {/* =================================================
-                    INFORMAÇÕES
-                ================================================== */}
-                <span className="min-w-0">
-
-                  <span className="block text-base font-semibold text-slate-900">
-                    {modulo.titulo}
+                  <span
+                    className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl ${
+                      disponivel ? modulo.corFundo : 'bg-slate-200'
+                    } ${disponivel ? 'transition duration-200 group-hover:scale-105' : ''}`}
+                  >
+                    <Icone
+                      className={disponivel ? modulo.corIcone : 'text-slate-500'}
+                      sx={{ fontSize: 30 }}
+                    />
                   </span>
-
-                  <span className="mt-1 block text-sm text-slate-500">
-                    {modulo.descricao}
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-base font-semibold ${disponivel ? 'text-slate-900' : 'text-slate-600'}`}>
+                      {modulo.titulo}
+                    </span>
+                    <span className="mt-1 block text-sm text-slate-500">
+                      {modulo.descricao}
+                    </span>
                   </span>
-
-                </span>
-
-              </button>
-            )
-          })}
-
-        </div>
-
-        <p className="text-center text-sm text-slate-500 fixed bottom-5 left-0 w-full">
-          Em desenvolvimento pelo grupo 3: Alexandro Costa, Arthur Mendes, Filipe Alves, Nickolas Gabriel
-        </p>
+                </button>
+              )
+            })}
+          </div>
+        </section>
       </main>
-
     </div>
   )
 }

@@ -20,7 +20,7 @@ function simularConexao(t, pago, total = '100.00') {
   return () => gravou;
 }
 
-const dados = { tipo: 'avulso', fk_id: 1, valor: 41, dataPagamento: null, formaPagamento: null, status: 'pago' };
+const dados = { tipo: 'avulso', fk_id: 1, valor: 41, dataPagamento: '2026-12-02', formaPagamento: 'pix', status: 'pago' };
 
 test('rejeita cadastro acima do saldo e aceita o saldo exato', async (t) => {
   const gravou = simularConexao(t, '60.00');

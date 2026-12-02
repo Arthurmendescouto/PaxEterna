@@ -18,6 +18,9 @@ import SearchIcon from '@mui/icons-material/Search'
 import DeleteIcon from '@mui/icons-material/Delete'
 import EditIcon from '@mui/icons-material/Edit'
 import VisibilityIcon from '@mui/icons-material/Visibility'
+import Inventory2Icon from '@mui/icons-material/Inventory2'
+import MedicalServicesIcon from '@mui/icons-material/MedicalServices'
+import CloseIcon from '@mui/icons-material/Close'
 
 type ComprasProps = {
   onVoltar?: () => void
@@ -29,6 +32,9 @@ const resumoDosItens = (compra: Compra) =>
   compra.itens.length > 0
     ? compra.itens.map((item) => `${item.nome} (${item.quantidade})`).join(', ')
     : '—'
+
+const saldoDaCompra = (compra: Compra) =>
+  Math.max(0, compra.valorTotal - compra.valorPago)
 
 export default function Compras({ onVoltar }: ComprasProps) {
   const [compras, setCompras] = useState<Compra[]>([])
@@ -261,7 +267,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
         {/* TABELA */}
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[800px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="bg-gray-50 text-gray-800">
                 <tr>
                   <th className="px-5 py-3 font-semibold">ID</th>
@@ -269,6 +275,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
                   <th className="px-5 py-3 font-semibold">Itens</th>
                   <th className="px-5 py-3 font-semibold">Valor Total</th>
                   <th className="px-5 py-3 font-semibold">Data da Compra</th>
+                  <th className="px-5 py-3 font-semibold">Pago até agora</th>
                   <th className="px-5 py-3 text-center font-semibold">Ações</th>
                 </tr>
               </thead>
@@ -290,6 +297,10 @@ export default function Compras({ onVoltar }: ComprasProps) {
                       {formatarValor(compra.valorTotal)}
                     </td>
                     <td className="px-5 py-4 text-gray-600">{formatarData(compra.dataCompra)}</td>
+                    <td className="px-5 py-4">
+                      <p className="font-semibold text-gray-800">{formatarValor(compra.valorPago)}</p>
+                      <p className="mt-0.5 text-xs text-gray-500">de {formatarValor(compra.valorTotal)}</p>
+                    </td>
                     <td className="px-5 py-4">
                       <div className="flex justify-center gap-1">
                         <button type="button" onClick={() => setCompraSelecionada(compra)} title="Ver detalhes" aria-label={`Ver detalhes da compra ${compra.id}`} className="cursor-pointer rounded-md px-3 py-1.5 text-blue-600 hover:bg-blue-50">
@@ -386,6 +397,9 @@ export default function Compras({ onVoltar }: ComprasProps) {
               <p className="text-sm leading-6 text-gray-600">
                 Deseja realmente remover esta compra?
               </p>
+              <p className="mt-2 text-sm leading-6 text-amber-800">
+                Pagamentos pagos ou pendentes impedem a remoção. Pagamentos estornados vinculados serão removidos junto com a compra.
+              </p>
               <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
                 <p className="text-sm font-semibold text-gray-900">Compra #{compraParaRemover.id}</p>
                 <p className="mt-1 text-xs text-gray-500">
@@ -452,18 +466,89 @@ export default function Compras({ onVoltar }: ComprasProps) {
       )}
 
       {compraSelecionada && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" role="dialog" aria-modal="true" aria-labelledby="detalhes-compra-titulo">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
-            <h2 id="detalhes-compra-titulo" className="text-lg font-semibold">Detalhes da compra #{compraSelecionada.id}</h2>
-            <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
-              <div><dt className="text-gray-500">CPF do cliente</dt><dd>{compraSelecionada.cpfCliente ? formatarCpf(compraSelecionada.cpfCliente) : '—'}</dd></div>
-              <div><dt className="text-gray-500">Data da compra</dt><dd>{formatarData(compraSelecionada.dataCompra)}</dd></div>
-              <div><dt className="text-gray-500">Valor total</dt><dd>{formatarValor(compraSelecionada.valorTotal)}</dd></div>
-              <div><dt className="text-gray-500">Status do pagamento</dt><dd>{compraSelecionada.statusPagamento === 'pago' ? 'Pago' : 'Pendente'}</dd></div>
-            </dl>
-            <h3 className="mt-6 font-semibold">Itens</h3>
-            <div className="mt-2 space-y-3">{compraSelecionada.itens.map(item => <div key={`${item.tipo}:${item.itemId}`} className="rounded border border-gray-200 p-3 text-sm"><p className="font-medium">{item.nome} (#{item.itemId})</p><p>Tipo: {item.tipo} · Quantidade: {item.quantidade}</p><p>Preço unitário: {formatarValor(item.precoUnitario)} · Subtotal: {formatarValor(item.subtotal)}</p></div>)}</div>
-            <div className="mt-6 flex justify-end"><button type="button" onClick={() => setCompraSelecionada(null)} className="rounded-md bg-[#2d5082] px-5 py-2 text-sm text-white">Fechar</button></div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 py-6" role="dialog" aria-modal="true" aria-labelledby="detalhes-compra-titulo">
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <header className="flex items-center justify-between bg-[#2d5082] px-6 py-5 text-white">
+              <div className="flex items-center gap-3">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10">
+                  <ShoppingCartIcon />
+                </span>
+                <div>
+                  <h2 id="detalhes-compra-titulo" className="text-lg font-semibold">Detalhes da compra</h2>
+                  <p className="text-sm text-blue-100">Compra {compraSelecionada.id}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompraSelecionada(null)}
+                aria-label="Fechar detalhes da compra"
+                className="cursor-pointer rounded-lg p-2 text-white/80 transition hover:bg-white/10 hover:text-white"
+              >
+                <CloseIcon />
+              </button>
+            </header>
+
+            <div className="max-h-[calc(90vh-5rem)] overflow-y-auto p-6">
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">CPF do cliente</dt>
+                  <dd className="mt-1 font-medium text-slate-900">{compraSelecionada.cpfCliente ? formatarCpf(compraSelecionada.cpfCliente) : '—'}</dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Data da compra</dt>
+                  <dd className="mt-1 font-medium text-slate-900">{formatarData(compraSelecionada.dataCompra)}</dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Valor total</dt>
+                  <dd className="mt-1 font-semibold text-slate-900">{formatarValor(compraSelecionada.valorTotal)}</dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Pago até agora</dt>
+                  <dd className="mt-1 font-semibold text-slate-900">{formatarValor(compraSelecionada.valorPago)}</dd>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-4">
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Saldo restante</dt>
+                  <dd className="mt-1 font-semibold text-slate-900">{formatarValor(saldoDaCompra(compraSelecionada))}</dd>
+                </div>
+              </dl>
+
+              <div className="mt-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <h3 className="font-semibold text-slate-900">Itens da compra</h3>
+                  <span className="text-sm text-slate-500">{compraSelecionada.itens.length} item(ns)</span>
+                </div>
+                <div className="space-y-3">
+                  {compraSelecionada.itens.map((item) => {
+                    const ItemIcon = item.tipo === 'produto' ? Inventory2Icon : MedicalServicesIcon
+                    return (
+                      <div key={`${item.tipo}:${item.itemId}`} className="flex items-start gap-3 rounded-xl border border-slate-200 p-4">
+                        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${item.tipo === 'produto' ? 'bg-blue-50 text-blue-700' : 'bg-teal-50 text-teal-700'}`}>
+                          <ItemIcon fontSize="small" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-medium text-slate-900">{item.nome}</p>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                              {item.tipo === 'produto' ? 'Produto' : 'Serviço'} · qtd. {item.quantidade}
+                            </span>
+                          </div>
+                          <div className="mt-2 flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm text-slate-500">
+                            <span>Unitário: {formatarValor(item.precoUnitario)}</span>
+                            <span className="font-semibold text-slate-800">Subtotal: {formatarValor(item.subtotal)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-100 bg-slate-50 px-6 py-4">
+              <button type="button" onClick={() => setCompraSelecionada(null)} className="cursor-pointer rounded-lg bg-[#2d5082] px-5 py-2 text-sm font-medium text-white transition hover:bg-blue-800">
+                Fechar
+              </button>
+            </div>
           </div>
         </div>
       )}

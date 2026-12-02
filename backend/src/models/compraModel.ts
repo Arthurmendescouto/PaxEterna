@@ -20,6 +20,7 @@ interface CompraRow extends RowDataPacket {
   fk_Cliente_cpf: string | null;
   data_compra: string;
   valor_total: string;
+  valor_pago: string;
   status_pagamento: "pendente" | "pago";
   id_item_compra: number | null;
   item_id: number | null;
@@ -49,6 +50,7 @@ export interface Compra {
   fk_Cliente_cpf: string | null;
   data_compra: string;
   valor_total: string;
+  valor_pago: string;
   statusPagamento: "pendente" | "pago";
   itens: {
     itemId: number;
@@ -65,7 +67,8 @@ async function buscarCompras(idCompra?: number): Promise<Compra[]> {
             c.fk_Cliente_cpf,
             DATE_FORMAT(c.data_compra, '%Y-%m-%d') AS data_compra,
             c.valor_total,
-            CASE WHEN c.valor_total > 0 AND COALESCE((SELECT SUM(pa.valor) FROM Pagamento_avulso pa WHERE pa.fk_Compra_id_compra = c.id_compra AND pa.status = 'pago'), 0) >= c.valor_total THEN 'pago' ELSE 'pendente' END AS status_pagamento,
+            COALESCE(pagamentos_pagos.valor_pago, 0) AS valor_pago,
+            CASE WHEN c.valor_total > 0 AND COALESCE(pagamentos_pagos.valor_pago, 0) >= c.valor_total THEN 'pago' ELSE 'pendente' END AS status_pagamento,
             i.id_item_compra,
             COALESCE(p.id_produto, r.id_recurso) AS item_id,
             CASE WHEN i.fk_Produto_id_produto IS NOT NULL THEN 'produto'
@@ -74,6 +77,12 @@ async function buscarCompras(idCompra?: number): Promise<Compra[]> {
             i.quantidade AS item_quantidade,
             i.valor AS item_valor
        FROM Compra c
+       LEFT JOIN (
+         SELECT fk_Compra_id_compra, SUM(valor) AS valor_pago
+           FROM Pagamento_avulso
+          WHERE status = 'pago'
+          GROUP BY fk_Compra_id_compra
+       ) pagamentos_pagos ON pagamentos_pagos.fk_Compra_id_compra = c.id_compra
        LEFT JOIN Item_compra i ON i.fk_Compra_id_compra = c.id_compra
        LEFT JOIN Produto p ON p.id_produto = i.fk_Produto_id_produto
        LEFT JOIN Recurso r ON r.id_recurso = i.fk_Recurso_id_recurso
@@ -91,6 +100,7 @@ async function buscarCompras(idCompra?: number): Promise<Compra[]> {
         fk_Cliente_cpf: row.fk_Cliente_cpf,
         data_compra: row.data_compra,
         valor_total: row.valor_total,
+        valor_pago: String(row.valor_pago),
         statusPagamento: row.status_pagamento,
         itens: [],
       };
@@ -290,7 +300,10 @@ export async function removerCompra(idCompra: number): Promise<boolean> {
     await connection.beginTransaction();
     const [compras] = await connection.execute<RowDataPacket[]>("SELECT id_compra FROM Compra WHERE id_compra = ? FOR UPDATE", [idCompra]);
     if (!compras.length) { await connection.rollback(); return false; }
-    const [pagamentos] = await connection.execute<RowDataPacket[]>("SELECT id_pagamento FROM Pagamento_avulso WHERE fk_Compra_id_compra = ? LIMIT 1", [idCompra]);
+    const [pagamentos] = await connection.execute<RowDataPacket[]>(
+      "SELECT id_pagamento FROM Pagamento_avulso WHERE fk_Compra_id_compra = ? AND status != 'cancelado' LIMIT 1",
+      [idCompra]
+    );
     if (pagamentos.length) throw new CompraErro("COMPRA_COM_PAGAMENTO");
     const [itens] = await connection.execute<RowDataPacket[]>("SELECT fk_Produto_id_produto AS id, quantidade FROM Item_compra WHERE fk_Compra_id_compra = ? AND fk_Produto_id_produto IS NOT NULL", [idCompra]);
     for (const item of itens) {

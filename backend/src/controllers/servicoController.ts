@@ -13,6 +13,7 @@ export const listarServicos = async (req: Request, res: Response) => {
 
   try {
     const servicos = await servicoModel.listarServicos(nome?.trim(), descricao?.trim());
+    res.setHeader("Cache-Control", "no-store");
     return res.status(200).json(servicos);
   } catch (error) {
     console.error("Erro ao listar serviços:", error);
