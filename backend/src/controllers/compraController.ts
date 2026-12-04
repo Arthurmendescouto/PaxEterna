@@ -102,7 +102,9 @@ function responderErroCompra(error: unknown, res: Response) {
       res.status(400).json({ error: "O valor total da compra excede o limite permitido." });
       break;
     case "COMPRA_COM_PAGAMENTO":
-      res.status(409).json({ error: "Não é possível alterar ou remover a compra enquanto houver pagamentos não estornados." });
+      res.status(409).json({
+        error: "Não é possível remover a compra enquanto houver pagamentos não estornados. Estorne o pagamento primeiro!",
+      });
       break;
   }
   return true;
@@ -184,7 +186,7 @@ export async function excluirCompra(req: Request, res: Response) {
       return res.status(404).json({ message: "Compra não encontrada." });
     }
 
-    return res.status(200).json({ message: "Compra removida com sucesso." });
+    return res.status(200).json({ message: "Operação realizada com sucesso!" });
   } catch (error) {
     if (responderErroCompra(error, res)) return;
     if (

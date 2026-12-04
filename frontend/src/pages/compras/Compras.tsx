@@ -165,9 +165,9 @@ export default function Compras({ onVoltar }: ComprasProps) {
 
     setRemovendo(true)
     try {
-      await removerCompra(compraParaRemover.id)
+      const mensagem = await removerCompra(compraParaRemover.id)
       recarregarCompras()
-      setMensagemSucesso('Compra removida com sucesso!')
+      setMensagemSucesso(mensagem)
     } catch (erroRequisicao) {
       setErro(
         erroRequisicao instanceof Error
@@ -324,8 +324,8 @@ export default function Compras({ onVoltar }: ComprasProps) {
                         <button
                           type="button"
                           onClick={() => setCompraParaRemover(compra)}
-                          title="Remover compra"
-                          aria-label={`Remover compra ${compra.id}`}
+                          title="Deletar compra"
+                          aria-label={`Deletar compra ${compra.id}`}
                           className="cursor-pointer rounded-md px-3 py-1.5 text-red-500 transition hover:bg-red-50"
                         >
                           <DeleteIcon fontSize="small" />
@@ -397,7 +397,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
                 Deseja realmente remover esta compra?
               </p>
               <p className="mt-2 text-sm leading-6 text-amber-800">
-                Pagamentos pagos ou pendentes impedem a remoção. Pagamentos estornados vinculados serão removidos junto com a compra.
+                Pagamentos não estornados impedem a remoção. Pagamentos estornados vinculados serão removidos junto com a compra.
               </p>
               <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
                 <p className="text-sm font-semibold text-gray-900">Compra #{compraParaRemover.id}</p>
