@@ -8,9 +8,9 @@ export interface Pagamento extends RowDataPacket {
   id_pagamento: number;
   tipo: TipoPagamento;
   valor: string;
-  forma_pagamento: string | null;
-  status: "pago" | "cancelado" | "pendente";
-  data_pagamento: string | null;
+  forma_pagamento: FormaPagamento;
+  status: "pago" | "cancelado";
+  data_pagamento: string;
   id_compra: number | null;
   id_contrato: number | null;
   cpf: string | null;
@@ -35,7 +35,7 @@ export async function buscarVinculosPagamento(
                 DATE_FORMAT(data_compra, '%Y-%m-%d') AS data_inicio,
                 NULL AS data_termino
            FROM Compra
-          WHERE fk_Cliente_cpf <=> ?
+          ${cpf === null ? "" : "WHERE fk_Cliente_cpf = ?"}
           ORDER BY id_compra DESC`
       : `SELECT id_contrato AS id,
                 valor_contrato AS valor,
@@ -45,13 +45,14 @@ export async function buscarVinculosPagamento(
           WHERE fk_Cliente_cpf = ? AND status = 'ativo'
           ORDER BY id_contrato DESC`;
 
-  const [rows] = await pool.query<VinculoPagamento[]>(consulta, [cpf]);
+  const [rows] = await pool.query<VinculoPagamento[]>(
+    consulta,
+    cpf === null && tipo === "avulso" ? [] : [cpf]
+  );
   return rows;
 }
 
 // Junta as duas tabelas de pagamento numa única listagem.
-// O CPF vem da compra (avulso) ou do contrato (assinatura); compra sem
-// cliente fica com cpf e nome nulos.
 const SELECT_PAGAMENTOS = `
   SELECT * FROM (
     SELECT pa.id_pagamento,
@@ -62,11 +63,11 @@ const SELECT_PAGAMENTOS = `
            DATE_FORMAT(pa.data_pagamento, '%Y-%m-%d') AS data_pagamento,
            pa.fk_Compra_id_compra AS id_compra,
            NULL AS id_contrato,
-           c.fk_Cliente_cpf AS cpf,
+           pa.cpf_pagador AS cpf,
            cl.nome
       FROM Pagamento_avulso pa
       JOIN Compra c ON c.id_compra = pa.fk_Compra_id_compra
-      LEFT JOIN Cliente cl ON cl.cpf = c.fk_Cliente_cpf
+      LEFT JOIN Cliente cl ON cl.cpf = pa.cpf_pagador
     UNION ALL
     SELECT pc.id_pagamento,
            'assinatura' AS tipo,
@@ -116,14 +117,15 @@ export type FormaPagamento =
   | "pix"
   | "boleto";
 
-export type StatusPagamento = "pago" | "cancelado" | "pendente";
+export type StatusPagamento = "pago" | "cancelado";
 
 export interface PagamentoInput {
   tipo: TipoPagamento;
   fk_id: number; // id_compra (avulso) ou id_contrato (assinatura)
+  cpfPagador?: string | null;
   valor: number;
-  dataPagamento: string | null;
-  formaPagamento: FormaPagamento | null;
+  dataPagamento: string;
+  formaPagamento: FormaPagamento;
   status: StatusPagamento;
 }
 
@@ -152,7 +154,7 @@ async function verificarSaldo(
 }
 
 export async function criarPagamento(input: PagamentoInput): Promise<Pagamento | null> {
-  const { tipo, fk_id, valor, dataPagamento, formaPagamento, status } = input;
+  const { tipo, fk_id, cpfPagador = null, valor, dataPagamento, formaPagamento, status } = input;
 
   if (tipo === "avulso") {
     const connection = await pool.getConnection();
@@ -161,9 +163,9 @@ export async function criarPagamento(input: PagamentoInput): Promise<Pagamento |
       await connection.beginTransaction();
       await verificarSaldo(connection, fk_id, valor, status);
       const [result] = await connection.execute<ResultSetHeader>(
-        `INSERT INTO Pagamento_avulso (fk_Compra_id_compra, valor, data_pagamento, forma_pagamento, status)
-         VALUES (?, ?, ?, ?, ?)`,
-        [fk_id, valor, dataPagamento || null, formaPagamento || null, status]
+        `INSERT INTO Pagamento_avulso (fk_Compra_id_compra, cpf_pagador, valor, data_pagamento, forma_pagamento, status)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [fk_id, cpfPagador, valor, dataPagamento, formaPagamento, status]
       );
       id = result.insertId;
       await connection.commit();
@@ -174,7 +176,7 @@ export async function criarPagamento(input: PagamentoInput): Promise<Pagamento |
     const [result]: any = await pool.execute(
       `INSERT INTO Pagamento_contrato (fk_Contrato_id_contrato, valor, data_pagamento, forma_pagamento, status)
        VALUES (?, ?, ?, ?, ?)`,
-      [fk_id, valor, dataPagamento || null, formaPagamento || null, status]
+      [fk_id, valor, dataPagamento, formaPagamento, status]
     );
     return buscarPagamentoPorId("assinatura", result.insertId);
   }
@@ -185,7 +187,7 @@ export async function atualizarPagamento(
   idPagamento: number,
   input: Omit<PagamentoInput, "tipo" | "fk_id">
 ): Promise<Pagamento | null> {
-  const { valor, dataPagamento, formaPagamento, status } = input;
+  const { cpfPagador, valor, dataPagamento, formaPagamento, status } = input;
 
   if (tipo === "avulso") {
     const connection = await pool.getConnection();
@@ -196,10 +198,17 @@ export async function atualizarPagamento(
       );
       if (!rows.length) { await connection.rollback(); return null; }
       await verificarSaldo(connection, rows[0].id, valor, status, idPagamento);
-      await connection.execute(
-        `UPDATE Pagamento_avulso SET valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ? WHERE id_pagamento = ?`,
-        [valor, dataPagamento || null, formaPagamento || null, status, idPagamento]
-      );
+      if (cpfPagador === undefined) {
+        await connection.execute(
+          `UPDATE Pagamento_avulso SET valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ? WHERE id_pagamento = ?`,
+          [valor, dataPagamento, formaPagamento, status, idPagamento]
+        );
+      } else {
+        await connection.execute(
+          `UPDATE Pagamento_avulso SET cpf_pagador = ?, valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ? WHERE id_pagamento = ?`,
+          [cpfPagador, valor, dataPagamento, formaPagamento, status, idPagamento]
+        );
+      }
       await connection.commit();
     } catch (error) { await connection.rollback(); throw error; }
     finally { connection.release(); }
@@ -208,7 +217,7 @@ export async function atualizarPagamento(
       `UPDATE Pagamento_contrato
           SET valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ?
         WHERE id_pagamento = ?`,
-      [valor, dataPagamento || null, formaPagamento || null, status, idPagamento]
+      [valor, dataPagamento, formaPagamento, status, idPagamento]
     );
   }
 

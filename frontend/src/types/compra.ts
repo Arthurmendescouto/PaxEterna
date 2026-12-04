@@ -27,6 +27,7 @@ export interface Compra {
   dataCompra: string // YYYY-MM-DD
   itens: ItemCompra[]
   valorTotal: number
+  valorPago: number
   // Diagrama de classes: statusPagamento. Compra paga não pode ser alterada (RF010, exceção 10.2).
   statusPagamento?: 'pendente' | 'pago'
 }

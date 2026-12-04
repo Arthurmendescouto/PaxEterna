@@ -16,7 +16,6 @@ const FORMAS_PAGAMENTO: Record<string, string> = {
 
 const STATUS_PAGAMENTO: Record<string, string> = {
   'pago': 'Pago',
-  'pendente': 'Pendente',
   'cancelado': 'Cancelado',
 }
 

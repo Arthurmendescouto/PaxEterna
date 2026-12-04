@@ -25,7 +25,28 @@ const FORMAS_VALIDAS: FormaPagamento[] = [
   "boleto",
 ];
 
-const STATUS_VALIDOS: StatusPagamento[] = ["pago", "cancelado", "pendente"];
+const STATUS_VALIDOS: StatusPagamento[] = ["pago", "cancelado"];
+
+function dataPagamentoValida(valor: unknown): valor is string {
+  if (typeof valor !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+  const data = new Date(`${valor}T00:00:00.000Z`);
+  return !Number.isNaN(data.getTime()) && data.toISOString().slice(0, 10) === valor;
+}
+
+function validarCamposPagamento(dataPagamento: unknown, formaPagamento: unknown): string | null {
+  if (!dataPagamento) return "Informe a data do pagamento.";
+  if (!dataPagamentoValida(dataPagamento)) {
+    return "Data de pagamento inválida. Use o formato AAAA-MM-DD.";
+  }
+  if (!formaPagamento) return "Selecione a forma de pagamento.";
+  if (
+    typeof formaPagamento !== "string" ||
+    !FORMAS_VALIDAS.some((forma) => forma === formaPagamento)
+  ) {
+    return `Forma de pagamento inválida! Use: ${FORMAS_VALIDAS.join(", ")}.`;
+  }
+  return null;
+}
 
 // [RF023] Exclui o lançamento após a confirmação na interface.
 export async function excluirPagamento(req: Request, res: Response) {
@@ -72,22 +93,25 @@ export async function buscarPagamentos(req: Request, res: Response) {
 }
 
 export async function buscarVinculosPagamento(req: Request, res: Response) {
-  const { tipo, cpf, semCliente } = req.query;
-  const cpfNormalizado =
-    typeof cpf === "string" ? cpf.replace(/\D/g, "") : "";
+  const { tipo, cpf } = req.query;
 
   if (!tipoValido(tipo)) {
     return res
       .status(400)
       .json({ error: "Tipo de pagamento inválido! Use avulso ou assinatura." });
   }
-  const compraSemCliente = semCliente === "true" && tipo === "avulso" && cpf === undefined;
-  if (!compraSemCliente && !isValidCpf(cpfNormalizado)) {
-    return res.status(400).json({ error: "CPF inválido." });
+  const cpfNormalizado = typeof cpf === "string" ? cpf.replace(/\D/g, "") : null;
+  if (
+    (cpf !== undefined && (typeof cpf !== "string" || !isValidCpf(cpfNormalizado ?? ""))) ||
+    (tipo === "assinatura" && cpfNormalizado === null)
+  ) {
+    return res.status(400).json({
+      error: "CPF inválido. Confira os 11 dígitos e os dígitos verificadores.",
+    });
   }
 
   try {
-    const vinculos = await buscarVinculosNoBanco(tipo, compraSemCliente ? null : cpfNormalizado);
+    const vinculos = await buscarVinculosNoBanco(tipo, cpfNormalizado);
     return res.status(200).json(vinculos);
   } catch (error) {
     console.error("Erro ao buscar vínculos de pagamento:", error);
@@ -123,7 +147,7 @@ export async function buscarPagamento(req: Request, res: Response) {
 
 // [RF] Cadastrar pagamento
 export async function cadastrarPagamento(req: Request, res: Response) {
-  const { tipo, fk_id, valor, dataPagamento, formaPagamento, status } = req.body;
+  const { tipo, fk_id, cpfPagador, valor, dataPagamento, formaPagamento, status } = req.body;
 
   if (!tipo || !fk_id || valor === undefined || !status) {
     return res.status(400).json({ error: "Preencha todos os campos obrigatórios!" });
@@ -132,13 +156,25 @@ export async function cadastrarPagamento(req: Request, res: Response) {
   if (!tipoValido(tipo)) {
     return res.status(400).json({ error: "Tipo inválido! Use 'avulso' ou 'assinatura'." });
   }
+  const cpfPagadorNormalizado =
+    cpfPagador === undefined || cpfPagador === null || cpfPagador === ""
+      ? null
+      : typeof cpfPagador === "string"
+        ? cpfPagador.replace(/\D/g, "")
+        : "";
+  if (cpfPagadorNormalizado !== null && !isValidCpf(cpfPagadorNormalizado)) {
+    return res.status(400).json({
+      error: "CPF do pagador inválido. Confira os 11 dígitos e os dígitos verificadores, ou deixe o campo em branco; o CPF é opcional para pagamentos de compras.",
+    });
+  }
+
+  const erroCamposPagamento = validarCamposPagamento(dataPagamento, formaPagamento);
+  if (erroCamposPagamento) {
+    return res.status(400).json({ error: erroCamposPagamento });
+  }
 
   if (typeof valor !== "number" || !Number.isFinite(valor) || valor <= 0 || valor > 99999.99 || Math.abs(valor * 100 - Math.round(valor * 100)) > 1e-7) {
     return res.status(400).json({ error: "Valor inválido!" });
-  }
-
-  if (formaPagamento && !FORMAS_VALIDAS.includes(formaPagamento)) {
-    return res.status(400).json({ error: `Forma de pagamento inválida! Use: ${FORMAS_VALIDAS.join(", ")}.` });
   }
 
   if (!STATUS_VALIDOS.includes(status)) {
@@ -152,9 +188,10 @@ export async function cadastrarPagamento(req: Request, res: Response) {
     const pagamento = await criarPagamento({
       tipo,
       fk_id: Number(fk_id),
+      cpfPagador: cpfPagadorNormalizado,
       valor,
-      dataPagamento: dataPagamento || null,
-      formaPagamento: formaPagamento || null,
+      dataPagamento,
+      formaPagamento,
       status,
     });
 
@@ -188,16 +225,33 @@ export async function editarPagamento(req: Request, res: Response) {
     return res.status(400).json({ error: "Preencha todos os campos obrigatórios!" });
   }
 
+  const erroCamposPagamento = validarCamposPagamento(dataPagamento, formaPagamento);
+  if (erroCamposPagamento) {
+    return res.status(400).json({ error: erroCamposPagamento });
+  }
+
   if (typeof valor !== "number" || !Number.isFinite(valor) || valor <= 0 || valor > 99999.99 || Math.abs(valor * 100 - Math.round(valor * 100)) > 1e-7) {
     return res.status(400).json({ error: "Valor inválido!" });
   }
 
-  if (formaPagamento && !FORMAS_VALIDAS.includes(formaPagamento)) {
-    return res.status(400).json({ error: `Forma de pagamento inválida! Use: ${FORMAS_VALIDAS.join(", ")}.` });
-  }
-
   if (!STATUS_VALIDOS.includes(status)) {
     return res.status(400).json({ error: `Status inválido! Use: ${STATUS_VALIDOS.join(", ")}.` });
+  }
+
+  let cpfPagador: string | null | undefined;
+  if (Object.prototype.hasOwnProperty.call(req.body, "cpfPagador")) {
+    const cpfInformado = req.body.cpfPagador;
+    cpfPagador =
+      cpfInformado === null || cpfInformado === ""
+        ? null
+        : typeof cpfInformado === "string"
+          ? cpfInformado.replace(/\D/g, "")
+          : "";
+    if (cpfPagador !== null && !isValidCpf(cpfPagador)) {
+      return res.status(400).json({
+        error: "CPF do pagador inválido. Confira os 11 dígitos e os dígitos verificadores, ou deixe o campo em branco; o CPF é opcional para pagamentos de compras.",
+      });
+    }
   }
 
   try {
@@ -208,8 +262,9 @@ export async function editarPagamento(req: Request, res: Response) {
 
     const pagamento = await atualizarPagamento(tipo, idPagamento, {
       valor,
-      dataPagamento: dataPagamento || null,
-      formaPagamento: formaPagamento || null,
+      cpfPagador,
+      dataPagamento,
+      formaPagamento,
       status,
     });
 

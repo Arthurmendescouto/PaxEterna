@@ -101,7 +101,7 @@ function responderErroCompra(error: unknown, res: Response) {
       res.status(400).json({ error: "O valor total da compra excede o limite permitido." });
       break;
     case "COMPRA_COM_PAGAMENTO":
-      res.status(409).json({ error: "Não é possível alterar ou remover a compra enquanto houver pagamentos vinculados." });
+      res.status(409).json({ error: "Não é possível alterar ou remover a compra enquanto houver pagamentos não estornados." });
       break;
   }
   return true;
