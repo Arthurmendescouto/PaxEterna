@@ -126,11 +126,11 @@ export default function Compras({ onVoltar }: ComprasProps) {
    * ==========================================================
    * [RF010] ATUALIZAR COMPRA
    * ==========================================================
-   * Compra já paga não pode ser alterada (exceção 10.2): o aviso aparece
-   * na listagem, sem abrir o formulário.
+   * Pagamento parcial ou integral impede a edição (exceção 10.2).
+   * O aviso aparece na listagem, sem abrir o formulário.
    */
   const abrirAtualizacao = async (compra: Compra) => {
-    if (compra.statusPagamento === 'pago') {
+    if (compra.valorPago > 0) {
       setErro('Não é possível alterar compras já pagas. Estorne o pagamento primeiro!')
       return
     }
