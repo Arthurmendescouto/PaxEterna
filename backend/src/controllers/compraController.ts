@@ -161,6 +161,11 @@ export async function atualizarCompra(req: Request, res: Response) {
       compra,
     });
   } catch (error) {
+    if (error instanceof CompraErro && error.codigo === "COMPRA_COM_PAGAMENTO") {
+      return res.status(409).json({
+        error: "Não é possível alterar compras já pagas. Estorne o pagamento primeiro!",
+      });
+    }
     if (responderErroCompra(error, res)) return;
     console.error("Erro ao atualizar compra:", error);
     return res.status(500).json({ message: "Erro interno do servidor." });
