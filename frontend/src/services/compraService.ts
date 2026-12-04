@@ -95,10 +95,12 @@ export async function listarItensDisponiveis(): Promise<ItemDisponivel[]> {
 }
 
 /**
- * [RF012] Lista as compras cadastradas.
+ * [RF012] Lista ou pesquisa compras por ID ou CPF.
  */
-export async function listarCompras(): Promise<Compra[]> {
-  const resposta = await requisitar(`${API_URL}/compras`)
+export async function listarCompras(busca = '', signal?: AbortSignal): Promise<Compra[]> {
+  const termo = busca.trim()
+  const query = termo ? `?${new URLSearchParams({ busca: termo })}` : ''
+  const resposta = await requisitar(`${API_URL}/compras${query}`, { signal })
   if (!resposta.ok) return tratarErro(resposta, 'Não foi possível carregar as compras.')
 
   const compras: CompraBackend[] = await resposta.json()

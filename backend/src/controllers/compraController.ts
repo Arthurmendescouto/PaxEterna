@@ -108,9 +108,15 @@ function responderErroCompra(error: unknown, res: Response) {
   return true;
 }
 
-export async function buscarCompras(_req: Request, res: Response) {
+// [RF012] Lista compras ou filtra por ID e CPF do cliente.
+export async function buscarCompras(req: Request, res: Response) {
+  const { busca } = req.query;
+  if (busca !== undefined && typeof busca !== "string") {
+    return res.status(400).json({ error: "Filtro de compra inválido." });
+  }
+
   try {
-    const compras = await buscarTodasCompras();
+    const compras = await buscarTodasCompras(busca?.trim());
     return res.status(200).json(compras);
   } catch (error) { 
     console.error("Erro ao buscar compras:", error);

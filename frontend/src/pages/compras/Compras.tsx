@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import CadastroCompraModal from '../../components/compras/CadastroCompraModal'
 import type { Compra, CompraFormulario, ItemDisponivel } from '../../types/compra'
@@ -9,7 +9,7 @@ import {
   listarItensDisponiveis,
   removerCompra,
 } from '../../services/compraService'
-import { formatarCpf, formatarData, formatarValor, somenteDigitos } from '../../utils/formatadores'
+import { formatarCpf, formatarData, formatarValor } from '../../utils/formatadores'
 
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import AddIcon from '@mui/icons-material/Add'
@@ -43,6 +43,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
   const [erro, setErro] = useState('')
 
   const [busca, setBusca] = useState('')
+  const [atualizacao, setAtualizacao] = useState(0)
   const [pagina, setPagina] = useState(1)
 
   const [cadastroAberto, setCadastroAberto] = useState(false)
@@ -59,36 +60,39 @@ export default function Compras({ onVoltar }: ComprasProps) {
    * ==========================================================
    */
   useEffect(() => {
-    listarCompras()
-      .then(setCompras)
-      .catch((erroRequisicao: Error) => setErro(erroRequisicao.message))
-      .finally(() => setCarregando(false))
-  }, [])
-
-  /*
-   * ==========================================================
-   * FILTRO (ID ou CPF do cliente) E PAGINAÇÃO
-   * ==========================================================
-   */
-  const comprasFiltradas = useMemo(() => {
-    const termo = busca.trim()
-    if (!termo) return compras
-
-    const termoDigitos = somenteDigitos(termo)
-
-    return compras.filter((compra) => {
-      if (String(compra.id).includes(termo)) return true
-      if (compra.cpfCliente) {
-        if (termoDigitos && compra.cpfCliente.includes(termoDigitos)) return true
-        if (formatarCpf(compra.cpfCliente).includes(termo)) return true
+    const controlador = new AbortController()
+    const { signal } = controlador
+    const temporizador = window.setTimeout(async () => {
+      try {
+        const resultado = await listarCompras(busca, signal)
+        if (!signal.aborted) setCompras(resultado)
+      } catch (erroRequisicao) {
+        if (!signal.aborted) {
+          setCompras([])
+          setErro(erroRequisicao instanceof Error
+            ? erroRequisicao.message
+            : 'Não foi possível carregar as compras.')
+        }
+      } finally {
+        if (!signal.aborted) setCarregando(false)
       }
-      return false
-    })
-  }, [busca, compras])
+    }, busca.trim() ? 300 : 0)
 
-  const totalPaginas = Math.max(1, Math.ceil(comprasFiltradas.length / COMPRAS_POR_PAGINA))
+    return () => {
+      window.clearTimeout(temporizador)
+      controlador.abort()
+    }
+  }, [busca, atualizacao])
+
+  const recarregarCompras = () => {
+    setCarregando(true)
+    setErro('')
+    setAtualizacao((atual) => atual + 1)
+  }
+
+  const totalPaginas = Math.max(1, Math.ceil(compras.length / COMPRAS_POR_PAGINA))
   const paginaAtual = Math.min(pagina, totalPaginas)
-  const comprasDaPagina = comprasFiltradas.slice(
+  const comprasDaPagina = compras.slice(
     (paginaAtual - 1) * COMPRAS_POR_PAGINA,
     paginaAtual * COMPRAS_POR_PAGINA
   )
@@ -112,8 +116,8 @@ export default function Compras({ onVoltar }: ComprasProps) {
   }
 
   const handleSalvarCompra = async (dados: CompraFormulario) => {
-    const compraCriada = await cadastrarCompra(dados)
-    setCompras((atuais) => [compraCriada, ...atuais])
+    await cadastrarCompra(dados)
+    recarregarCompras()
     setCadastroAberto(false)
     setMensagemSucesso('Operação realizada com sucesso!')
   }
@@ -145,10 +149,8 @@ export default function Compras({ onVoltar }: ComprasProps) {
   // Os erros lançados aqui são exibidos dentro do próprio modal.
   const handleAtualizarCompra = async (dados: CompraFormulario) => {
     if (!compraEmEdicao) return
-    const compraAtualizada = await atualizarCompra(compraEmEdicao.id, dados)
-    setCompras((atuais) =>
-      atuais.map((c) => (c.id === compraAtualizada.id ? compraAtualizada : c))
-    )
+    await atualizarCompra(compraEmEdicao.id, dados)
+    recarregarCompras()
     setCompraEmEdicao(null)
     setMensagemSucesso('Operação realizada com sucesso!')
   }
@@ -164,7 +166,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
     setRemovendo(true)
     try {
       await removerCompra(compraParaRemover.id)
-      setCompras((atuais) => atuais.filter((c) => c.id !== compraParaRemover.id))
+      recarregarCompras()
       setMensagemSucesso('Compra removida com sucesso!')
     } catch (erroRequisicao) {
       setErro(
@@ -221,11 +223,14 @@ export default function Compras({ onVoltar }: ComprasProps) {
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
             />
             <input
-              type="text"
+              type="search"
+              aria-label="Pesquisar compras por ID ou CPF do cliente"
               value={busca}
               onChange={(event) => {
                 setBusca(event.target.value)
                 setPagina(1)
+                setCarregando(true)
+                setErro('')
               }}
               placeholder="Pesquisar por ID ou CPF do cliente..."
               className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
@@ -260,7 +265,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
         {/* QUANTIDADE */}
         {!carregando && (
           <p className="mb-3 text-sm text-gray-600">
-            Exibindo <strong>{comprasFiltradas.length}</strong> compra(s)
+            Exibindo <strong>{compras.length}</strong> compra(s)
           </p>
         )}
 
@@ -281,7 +286,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
               </thead>
 
               <tbody className="divide-y divide-gray-100">
-                {comprasDaPagina.map((compra) => (
+                {!carregando && comprasDaPagina.map((compra) => (
                   <tr key={compra.id} className="transition hover:bg-gray-50">
                     <td className="px-5 py-4 text-gray-600">{compra.id}</td>
                     <td className="px-5 py-4 font-medium text-gray-800">
@@ -303,7 +308,7 @@ export default function Compras({ onVoltar }: ComprasProps) {
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex justify-center gap-1">
-                        <button type="button" onClick={() => setCompraSelecionada(compra)} title="Ver detalhes" aria-label={`Ver detalhes da compra ${compra.id}`} className="cursor-pointer rounded-md px-3 py-1.5 text-blue-600 hover:bg-blue-50">
+                        <button type="button" onClick={() => setCompraSelecionada(compra)} title="Consultar" aria-label={`Consultar compra ${compra.id}`} className="cursor-pointer rounded-md px-3 py-1.5 text-blue-600 hover:bg-blue-50">
                           <VisibilityIcon fontSize="small" />
                         </button>
                         <button
@@ -336,21 +341,15 @@ export default function Compras({ onVoltar }: ComprasProps) {
           {/* CARREGANDO / LISTA VAZIA / BUSCA SEM RESULTADO */}
           {carregando ? (
             <p className="px-6 py-12 text-center text-sm text-gray-500">Carregando compras...</p>
-          ) : compras.length === 0 ? (
-            !erro && (
-              <p className="px-6 py-12 text-center text-sm font-medium text-gray-700">
-                Não existem compras cadastradas.
-              </p>
-            )
-          ) : comprasFiltradas.length === 0 && (
+          ) : !erro && compras.length === 0 && (
             <p className="px-6 py-12 text-center text-sm font-medium text-gray-700">
-              Nenhum resultado encontrado!
+              {busca.trim() ? 'Nenhum resultado encontrado!' : 'Não existem compras cadastradas.'}
             </p>
           )}
         </div>
 
         {/* PAGINAÇÃO */}
-        {totalPaginas > 1 && (
+        {!carregando && totalPaginas > 1 && (
           <div className="mt-4 flex items-center justify-end gap-2 text-sm">
             <button
               type="button"
