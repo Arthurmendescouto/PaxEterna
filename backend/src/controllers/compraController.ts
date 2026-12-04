@@ -9,7 +9,7 @@ import {
 } from "../models/compraModel";
 import { isValidCpf, isValidDate } from "../utils/validators";
 
-function validarCompra(body: unknown):
+function validarCompra(body: unknown, { permitirCpfOmitido = false } = {}):
   | { erro: string }
   | { dados: { cpfCliente: string | null; dataCompra: string; itens: ItemCompraInput[] } } {
   if (!body || typeof body !== "object") {
@@ -19,7 +19,8 @@ function validarCompra(body: unknown):
   const dados = body as Record<string, unknown>;
   const cpfInformado = dados.cpfCliente;
   const cpfCliente =
-    cpfInformado === null || cpfInformado === ""
+    cpfInformado === null || cpfInformado === "" ||
+    (permitirCpfOmitido && cpfInformado === undefined)
       ? null
       : typeof cpfInformado === "string"
         ? cpfInformado.replace(/\D/g, "")
@@ -118,7 +119,7 @@ export async function buscarCompras(_req: Request, res: Response) {
 }
 
 export async function cadastrarCompra(req: Request, res: Response) {
-  const validacao = validarCompra(req.body);
+  const validacao = validarCompra(req.body, { permitirCpfOmitido: true });
   if ("erro" in validacao) {
     return res.status(400).json({ error: validacao.erro });
   }
