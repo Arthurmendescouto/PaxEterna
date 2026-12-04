@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import AddIcon from '@mui/icons-material/Add'
@@ -12,6 +12,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility'
 import {
   atualizarPagamento,
   cadastrarPagamento,
+  consultarPagamento,
   listarPagamentos,
   listarVinculosPagamento,
 } from '../../services/pagamentoService'
@@ -58,8 +59,10 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
   const [busca, setBusca] = useState('')
+  const [atualizacao, setAtualizacao] = useState(0)
   const [pagina, setPagina] = useState(1)
   const [pagamentoSelecionado, setPagamentoSelecionado] = useState<Pagamento | null>(null)
+  const [consultandoDetalhes, setConsultandoDetalhes] = useState(false)
   const [cadastroAberto, setCadastroAberto] = useState(false)
   const [pagamentoEmEdicao, setPagamentoEmEdicao] = useState<Pagamento | null>(null)
   const [salvando, setSalvando] = useState(false)
@@ -80,11 +83,29 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
   const [pagamentoParaEstornar, setPagamentoParaEstornar] = useState<Pagamento | null>(null)
 
   useEffect(() => {
-    listarPagamentos()
-      .then(setPagamentos)
-      .catch((erroRequisicao: Error) => setErro(erroRequisicao.message))
-      .finally(() => setCarregando(false))
-  }, [])
+    const controlador = new AbortController()
+    const { signal } = controlador
+    const temporizador = window.setTimeout(async () => {
+      try {
+        const resultado = await listarPagamentos(busca, signal)
+        if (!signal.aborted) setPagamentos(resultado)
+      } catch (erroRequisicao) {
+        if (!signal.aborted) {
+          setPagamentos([])
+          setErro(erroRequisicao instanceof Error
+            ? erroRequisicao.message
+            : 'Não foi possível carregar os pagamentos.')
+        }
+      } finally {
+        if (!signal.aborted) setCarregando(false)
+      }
+    }, busca.trim() ? 300 : 0)
+
+    return () => {
+      window.clearTimeout(temporizador)
+      controlador.abort()
+    }
+  }, [busca, atualizacao])
 
   useEffect(() => {
     if (!cadastroAberto || pagamentoEmEdicao) return
@@ -139,32 +160,35 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
     return () => window.clearTimeout(temporizador)
   }, [cadastroAberto, cpf, pagamentoEmEdicao])
 
-  const pagamentosFiltrados = useMemo(() => {
-    const termo = busca.trim().toLowerCase()
-    if (!termo) return pagamentos
-
-    return pagamentos.filter((pagamento) => {
-      const forma = FORMAS_PAGAMENTO.find((opcao) => opcao.valor === pagamento.formaPagamento)
-      const termoDigitos = somenteDigitos(termo)
-      return (
-        String(pagamento.id).includes(termo) ||
-        (pagamento.nome?.toLowerCase().includes(termo) ?? false) ||
-        (termoDigitos !== '' && (pagamento.cpf?.includes(termoDigitos) ?? false)) ||
-        (pagamento.formaPagamento?.includes(termo) ?? false) ||
-        (forma?.rotulo.toLowerCase().includes(termo) ?? false)
-      )
-    })
-  }, [busca, pagamentos])
-
-  const totalPaginas = Math.max(1, Math.ceil(pagamentosFiltrados.length / PAGAMENTOS_POR_PAGINA))
+  const totalPaginas = Math.max(1, Math.ceil(pagamentos.length / PAGAMENTOS_POR_PAGINA))
   const paginaAtual = Math.min(pagina, totalPaginas)
   const saldoCompraSelecionada = vinculos.find(
     (vinculo) => String(vinculo.id) === vinculoId
   )?.valor
-  const pagamentosDaPagina = pagamentosFiltrados.slice(
+  const pagamentosDaPagina = pagamentos.slice(
     (paginaAtual - 1) * PAGAMENTOS_POR_PAGINA,
     paginaAtual * PAGAMENTOS_POR_PAGINA
   )
+
+  const recarregarPagamentos = () => {
+    setErro('')
+    setCarregando(true)
+    setAtualizacao((atual) => atual + 1)
+  }
+
+  const abrirConsulta = async (pagamento: Pagamento) => {
+    setErro('')
+    setConsultandoDetalhes(true)
+    try {
+      setPagamentoSelecionado(await consultarPagamento(pagamento.tipo, pagamento.id))
+    } catch (erroRequisicao) {
+      setErro(erroRequisicao instanceof Error
+        ? erroRequisicao.message
+        : 'Não foi possível consultar o pagamento.')
+    } finally {
+      setConsultandoDetalhes(false)
+    }
+  }
 
   const abrirCadastro = () => {
     requisicaoCpf.current += 1
@@ -282,28 +306,21 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
             ...(pagamentoEmEdicao.tipo === 'avulso' ? { cpfPagador } : {}),
           }
         )
-        setPagamentos((atuais) =>
-          atuais.map((pagamento) =>
-            mesmaChave(pagamento, pagamentoEmEdicao)
-              ? pagamentoAtualizado
-              : pagamento
-          )
-        )
         setPagamentoSelecionado((atual) =>
           atual && mesmaChave(atual, pagamentoAtualizado) ? pagamentoAtualizado : atual
         )
         setMensagemSucesso('Pagamento atualizado com sucesso!')
       } else {
-        const pagamentoCriado = await cadastrarPagamento({
+        await cadastrarPagamento({
           ...dadosPagamento,
           tipo: 'avulso',
           fk_id: Number(vinculoId),
           cpfPagador,
         })
-        setPagamentos((atuais) => [pagamentoCriado, ...atuais])
         setMensagemSucesso('Operação realizada com sucesso!')
       }
 
+      recarregarPagamentos()
       fecharCadastro()
     } catch (erroRequisicao) {
       setErroFormulario(
@@ -332,11 +349,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
           status: 'cancelado',
         }
       )
-      setPagamentos((atuais) =>
-        atuais.map((pagamento) =>
-          mesmaChave(pagamento, pagamentoCancelado) ? pagamentoCancelado : pagamento
-        )
-      )
+      recarregarPagamentos()
       setPagamentoSelecionado((atual) =>
         atual && mesmaChave(atual, pagamentoCancelado) ? pagamentoCancelado : atual
       )
@@ -386,21 +399,25 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
             />
             <input
-            type="search"
+              type="search"
+              inputMode="numeric"
               value={busca}
               onChange={(event) => {
                 setBusca(event.target.value)
                 setPagina(1)
+                setErro('')
+                setCarregando(true)
               }}
-              aria-label="Pesquisar pagamentos"
-              placeholder="Pesquisar por ID, nome, CPF ou forma de pagamento..."
+              aria-label="Pesquisar pagamentos por ID"
+              placeholder="Pesquisar por ID do pagamento..."
               className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
             />
           </div>
           <button
             type="button"
             onClick={abrirCadastro}
-            className="flex cursor-pointer items-center justify-center gap-2 rounded-md bg-[#2d5082] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800"
+            disabled={consultandoDetalhes}
+            className="flex cursor-pointer items-center justify-center gap-2 rounded-md bg-[#2d5082] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <AddIcon fontSize="small" />
             Cadastrar pagamento
@@ -430,10 +447,12 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
           </div>
         )}
 
-        <p className="mb-3 text-sm text-gray-600">
+        <p className="mb-3 text-sm text-gray-600" role="status">
           {carregando
             ? 'Carregando pagamentos...'
-            : <>Exibindo <strong>{pagamentosFiltrados.length}</strong> pagamento(s)</>}
+            : consultandoDetalhes
+              ? 'Carregando detalhes do pagamento...'
+              : <>Exibindo <strong>{pagamentos.length}</strong> pagamento(s)</>}
         </p>
 
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
@@ -452,7 +471,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {pagamentosDaPagina.map((pagamento) => (
+                {!carregando && pagamentosDaPagina.map((pagamento) => (
                   <tr key={`${pagamento.tipo}:${pagamento.id}`} className="transition hover:bg-gray-50">
                     <td className="px-5 py-4 font-medium text-gray-800">#{pagamento.id}</td>
                     <td className="px-5 py-4 font-medium text-gray-800">{pagamento.nome ?? '—'}</td>
@@ -485,7 +504,8 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                       <div className="flex justify-center gap-1">
                       <button
                         type="button"
-                        onClick={() => setPagamentoSelecionado(pagamento)}
+                        onClick={() => abrirConsulta(pagamento)}
+                        disabled={consultandoDetalhes}
                         title="Consultar pagamento"
                         aria-label={`Consultar pagamento ${pagamento.id}`}
                         className="cursor-pointer rounded-md px-3 py-1.5 text-blue-500 transition hover:bg-blue-50"
@@ -495,6 +515,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                       <button
                         type="button"
                         onClick={() => abrirEdicao(pagamento)}
+                        disabled={consultandoDetalhes}
                         title="Editar pagamento"
                         aria-label={`Editar pagamento ${pagamento.id}`}
                         className="cursor-pointer rounded-md px-3 py-1.5 text-green-600 transition hover:bg-green-50"
@@ -505,6 +526,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                         <button
                           type="button"
                           onClick={() => setPagamentoParaEstornar(pagamento)}
+                          disabled={consultandoDetalhes}
                           title="Estornar pagamento"
                           aria-label={`Estornar pagamento ${pagamento.id}`}
                           className="cursor-pointer rounded-md px-3 py-1.5 text-red-500 transition hover:bg-red-50"
@@ -520,18 +542,14 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
             </table>
           </div>
 
-          {pagamentosFiltrados.length === 0 ? (
+          {!carregando && !erro && pagamentos.length === 0 && (
             <p className="px-6 py-12 text-center text-sm font-medium text-gray-700">
-              {carregando
-                ? 'Carregando pagamentos...'
-                : pagamentos.length === 0
-                ? 'Nenhum pagamento cadastrado.'
-                : 'Nenhum resultado encontrado!'}
+              {busca.trim() ? 'Nenhum resultado encontrado!' : 'Nenhum pagamento cadastrado.'}
             </p>
-          ) : null}
+          )}
         </div>
 
-        {totalPaginas > 1 && (
+        {!carregando && totalPaginas > 1 && (
           <div className="mt-4 flex items-center justify-end gap-2 text-sm">
             <button
               type="button"

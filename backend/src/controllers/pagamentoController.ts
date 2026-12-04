@@ -74,17 +74,28 @@ export async function excluirPagamento(req: Request, res: Response) {
   }
 }
 
-// [RF024] Lista os pagamentos. Aceita ?tipo=avulso ou ?tipo=assinatura.
+// [RF024] Lista os pagamentos e aceita filtros por tipo e ID.
 export async function buscarPagamentos(req: Request, res: Response) {
-  const { tipo } = req.query;
+  const { tipo, id_pagamento } = req.query;
   if (tipo !== undefined && !tipoValido(tipo)) {
     return res
       .status(400)
       .json({ error: "Tipo de pagamento inválido! Use avulso ou assinatura." });
   }
 
+  let idPagamento: number | undefined;
+  if (id_pagamento !== undefined) {
+    const id = typeof id_pagamento === "string" && /^\d+$/.test(id_pagamento)
+      ? Number(id_pagamento)
+      : NaN;
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "ID do pagamento inválido." });
+    }
+    idPagamento = id;
+  }
+
   try {
-    const pagamentos = await buscarTodosPagamentos(tipo);
+    const pagamentos = await buscarTodosPagamentos(tipo, idPagamento);
     return res.status(200).json(pagamentos);
   } catch (error) {
     console.error("Erro ao buscar pagamentos:", error);
