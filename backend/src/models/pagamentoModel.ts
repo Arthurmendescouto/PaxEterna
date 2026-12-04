@@ -141,8 +141,10 @@ export interface PagamentoInput {
   status: StatusPagamento;
 }
 
+type PagamentoAtualizacao = Omit<PagamentoInput, "tipo" | "fk_id"> & { fk_id?: number };
+
 export class PagamentoErro extends Error {
-  constructor(public readonly codigo: "COMPRA_NAO_ENCONTRADA" | "SALDO_INSUFICIENTE") {
+  constructor(public readonly codigo: "COMPRA_NAO_ENCONTRADA" | "SALDO_INSUFICIENTE" | "SEM_ALTERACAO") {
     super(codigo);
   }
 }
@@ -197,30 +199,53 @@ export async function criarPagamento(input: PagamentoInput): Promise<Pagamento |
 export async function atualizarPagamento(
   tipo: TipoPagamento,
   idPagamento: number,
-  input: Omit<PagamentoInput, "tipo" | "fk_id">
+  input: PagamentoAtualizacao
 ): Promise<Pagamento | null> {
-  const { cpfPagador, valor, dataPagamento, formaPagamento, status } = input;
+  const { fk_id, cpfPagador, valor, dataPagamento, formaPagamento, status } = input;
 
   if (tipo === "avulso") {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
       const [rows] = await connection.execute<RowDataPacket[]>(
-        "SELECT fk_Compra_id_compra AS id FROM Pagamento_avulso WHERE id_pagamento = ?", [idPagamento]
+        `SELECT fk_Compra_id_compra AS id, cpf_pagador, valor,
+                DATE_FORMAT(data_pagamento, '%Y-%m-%d') AS data_pagamento,
+                forma_pagamento, status
+           FROM Pagamento_avulso
+          WHERE id_pagamento = ?
+          FOR UPDATE`,
+        [idPagamento]
       );
       if (!rows.length) { await connection.rollback(); return null; }
-      await verificarSaldo(connection, rows[0].id, valor, status, idPagamento);
-      if (cpfPagador === undefined) {
+
+      const atual = rows[0];
+      const idCompra = fk_id ?? atual.id;
+      const cpfFinal = cpfPagador === undefined ? atual.cpf_pagador : cpfPagador;
+      if (
+        idCompra === atual.id &&
+        cpfFinal === atual.cpf_pagador &&
+        valor === Number(atual.valor) &&
+        dataPagamento === atual.data_pagamento &&
+        formaPagamento === atual.forma_pagamento &&
+        status === atual.status
+      ) {
+        throw new PagamentoErro("SEM_ALTERACAO");
+      }
+
+      if (idCompra !== atual.id) {
         await connection.execute(
-          `UPDATE Pagamento_avulso SET valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ? WHERE id_pagamento = ?`,
-          [valor, dataPagamento, formaPagamento, status, idPagamento]
-        );
-      } else {
-        await connection.execute(
-          `UPDATE Pagamento_avulso SET cpf_pagador = ?, valor = ?, data_pagamento = ?, forma_pagamento = ?, status = ? WHERE id_pagamento = ?`,
-          [cpfPagador, valor, dataPagamento, formaPagamento, status, idPagamento]
+          "SELECT id_compra FROM Compra WHERE id_compra IN (?, ?) ORDER BY id_compra FOR UPDATE",
+          [atual.id, idCompra]
         );
       }
+      await verificarSaldo(connection, idCompra, valor, status, idPagamento);
+      await connection.execute(
+        `UPDATE Pagamento_avulso
+            SET fk_Compra_id_compra = ?, cpf_pagador = ?, valor = ?, data_pagamento = ?,
+                forma_pagamento = ?, status = ?
+          WHERE id_pagamento = ?`,
+        [idCompra, cpfFinal, valor, dataPagamento, formaPagamento, status, idPagamento]
+      );
       await connection.commit();
     } catch (error) { await connection.rollback(); throw error; }
     finally { connection.release(); }
