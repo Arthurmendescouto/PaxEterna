@@ -61,7 +61,19 @@ export interface Compra {
   }[];
 }
 
-async function buscarCompras(idCompra?: number): Promise<Compra[]> {
+async function buscarCompras(idCompra?: number, busca = ""): Promise<Compra[]> {
+  let filtro = "";
+  let parametros: (number | string)[] = [];
+
+  if (idCompra !== undefined) {
+    filtro = "WHERE c.id_compra = ?";
+    parametros = [idCompra];
+  } else if (busca) {
+    filtro = `WHERE LOCATE(?, CAST(c.id_compra AS CHAR)) > 0
+                 OR LOCATE(NULLIF(?, ''), c.fk_Cliente_cpf) > 0`;
+    parametros = [busca, busca.replace(/\D/g, "")];
+  }
+
   const [rows] = await pool.query<CompraRow[]>(
     `SELECT c.id_compra,
             c.fk_Cliente_cpf,
@@ -86,9 +98,9 @@ async function buscarCompras(idCompra?: number): Promise<Compra[]> {
        LEFT JOIN Item_compra i ON i.fk_Compra_id_compra = c.id_compra
        LEFT JOIN Produto p ON p.id_produto = i.fk_Produto_id_produto
        LEFT JOIN Recurso r ON r.id_recurso = i.fk_Recurso_id_recurso
-      ${idCompra === undefined ? "" : "WHERE c.id_compra = ?"}
+      ${filtro}
       ORDER BY c.id_compra DESC, i.id_item_compra`,
-    idCompra === undefined ? [] : [idCompra]
+    parametros
   );
 
   const compras = new Map<number, Compra>();
@@ -128,8 +140,8 @@ async function buscarCompras(idCompra?: number): Promise<Compra[]> {
   return [...compras.values()];
 }
 
-export async function buscarTodasCompras(): Promise<Compra[]> {
-  return buscarCompras();
+export async function buscarTodasCompras(busca = ""): Promise<Compra[]> {
+  return buscarCompras(undefined, busca);
 }
 
 export async function buscarCompraPorId(idCompra: number): Promise<Compra | null> {
