@@ -86,13 +86,25 @@ const SELECT_PAGAMENTOS = `
 `;
 
 export async function buscarTodosPagamentos(
-  tipo?: TipoPagamento
+  tipo?: TipoPagamento,
+  idPagamento?: number,
 ): Promise<Pagamento[]> {
+  const filtros: string[] = [];
+  const parametros: (string | number)[] = [];
+  if (tipo) {
+    filtros.push("tipo = ?");
+    parametros.push(tipo);
+  }
+  if (idPagamento !== undefined) {
+    filtros.push("id_pagamento = ?");
+    parametros.push(idPagamento);
+  }
+
   const [rows] = await pool.query<Pagamento[]>(
     `${SELECT_PAGAMENTOS}
-     ${tipo ? "WHERE tipo = ?" : ""}
+     ${filtros.length ? `WHERE ${filtros.join(" AND ")}` : ""}
      ORDER BY id_pagamento DESC, tipo`,
-    tipo ? [tipo] : []
+    parametros
   );
   return rows;
 }

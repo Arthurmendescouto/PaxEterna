@@ -62,12 +62,22 @@ async function requisitar(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-export async function listarPagamentos(): Promise<Pagamento[]> {
-  const resposta = await requisitar(`${API_URL}/pagamentos`)
+export async function listarPagamentos(id = '', signal?: AbortSignal): Promise<Pagamento[]> {
+  const termo = id.trim()
+  const query = termo ? `?${new URLSearchParams({ id_pagamento: termo })}` : ''
+  const resposta = await requisitar(`${API_URL}/pagamentos${query}`, { signal })
   if (!resposta.ok) return tratarErro(resposta, 'Não foi possível carregar os pagamentos.')
 
   const pagamentos: PagamentoBackend[] = await resposta.json()
   return pagamentos.map(normalizarPagamento)
+}
+
+export async function consultarPagamento(tipo: TipoPagamento, id: number): Promise<Pagamento> {
+  const resposta = await requisitar(`${API_URL}/pagamentos/${tipo}/${id}`)
+  if (!resposta.ok) return tratarErro(resposta, 'Não foi possível consultar o pagamento.')
+
+  const pagamento: PagamentoBackend = await resposta.json()
+  return normalizarPagamento(pagamento)
 }
 
 export async function listarVinculosPagamento(
