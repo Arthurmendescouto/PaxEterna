@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import CadastroServicoModal from '../../components/servicos/CadastroServicoModal'
 import type { Servico } from '../../types/servico'
@@ -23,9 +23,9 @@ export default function Servicos({ onVoltar }: ServicosProps) {
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState('')
 
-  const [busca, setBusca] = useState('')
+  const [consultaAberta, setConsultaAberta] = useState(false)
+  const [consulta, setConsulta] = useState({ nome: '', descricao: '' })
   const [pagina, setPagina] = useState(1)
-  const [atualizacao, setAtualizacao] = useState(0)
 
   const [cadastroAberto, setCadastroAberto] = useState(false)
   const [servicoEmEdicao, setServicoEmEdicao] = useState<Servico | null>(null)
@@ -41,31 +41,33 @@ export default function Servicos({ onVoltar }: ServicosProps) {
    */
   useEffect(() => {
     let ativa = true
-    setCarregando(true)
-    listarServicos()
+    listarServicos(consulta)
       .then((resultado) => { if (ativa) setServicos(resultado) })
-      .catch((erroRequisicao: Error) => { if (ativa) setErro(erroRequisicao.message) })
+      .catch((erroRequisicao: Error) => {
+        if (ativa) {
+          setServicos([])
+          setErro(erroRequisicao.message)
+        }
+      })
       .finally(() => { if (ativa) setCarregando(false) })
     return () => { ativa = false }
-  }, [atualizacao])
+  }, [consulta])
 
-  const servicosFiltrados = useMemo(() => {
-    const termo = busca.trim().toLocaleLowerCase()
-    if (!termo) return servicos
-    return servicos.filter((servico) =>
-      servico.nome.toLocaleLowerCase().includes(termo) ||
-      servico.descricao.toLocaleLowerCase().includes(termo)
-    )
-  }, [busca, servicos])
+  const carregarConsulta = (filtros: typeof consulta) => {
+    setCarregando(true)
+    setErro('')
+    setPagina(1)
+    setConsulta(filtros)
+  }
 
   /*
    * ==========================================================
    * PAGINAÇÃO
    * ==========================================================
    */
-  const totalPaginas = Math.max(1, Math.ceil(servicosFiltrados.length / SERVICOS_POR_PAGINA))
+  const totalPaginas = Math.max(1, Math.ceil(servicos.length / SERVICOS_POR_PAGINA))
   const paginaAtual = Math.min(pagina, totalPaginas)
-  const servicosDaPagina = servicosFiltrados.slice(
+  const servicosDaPagina = servicos.slice(
     (paginaAtual - 1) * SERVICOS_POR_PAGINA,
     paginaAtual * SERVICOS_POR_PAGINA
   )
@@ -83,9 +85,7 @@ export default function Servicos({ onVoltar }: ServicosProps) {
       await cadastrarServico(dados)
       setCadastroAberto(false)
     }
-    setAtualizacao((atual) => atual + 1)
-    setPagina(1)
-    setErro('')
+    carregarConsulta({ ...consulta })
     setMensagemSucesso('Operação realizada com sucesso!')
   }
 
@@ -147,22 +147,15 @@ export default function Servicos({ onVoltar }: ServicosProps) {
 
         {/* PESQUISA + CADASTRO */}
         <div className="mb-6 flex flex-col gap-3 sm:flex-row">
-          <div className="relative flex-1">
-            <SearchIcon
-              fontSize="small"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-            <input
-              type="text"
-              value={busca}
-              onChange={(event) => {
-                setBusca(event.target.value)
-                setPagina(1)
-              }}
-              placeholder="Pesquisar por nome ou descrição..."
-              className="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => setConsultaAberta((aberta) => !aberta)}
+            aria-expanded={consultaAberta}
+            className="flex cursor-pointer items-center justify-center gap-2 rounded-md border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-100"
+          >
+            <SearchIcon fontSize="small" />
+            Consultar
+          </button>
 
           <button
             type="button"
@@ -173,6 +166,32 @@ export default function Servicos({ onVoltar }: ServicosProps) {
             Cadastrar Serviço
           </button>
         </div>
+
+        {consultaAberta && (
+          <form
+            className="mb-6 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 sm:flex-row sm:items-end"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const campos = new FormData(event.currentTarget)
+              carregarConsulta({
+                nome: String(campos.get('nome') ?? '').trim(),
+                descricao: String(campos.get('descricao') ?? '').trim(),
+              })
+            }}
+          >
+            <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-gray-700">
+              Nome
+              <input name="nome" type="search" defaultValue={consulta.nome} className="w-full rounded-md border border-gray-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" />
+            </label>
+            <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-gray-700">
+              Descrição
+              <input name="descricao" type="search" defaultValue={consulta.descricao} className="w-full rounded-md border border-gray-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100" />
+            </label>
+            <button type="submit" className="cursor-pointer rounded-md bg-[#2d5082] px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-800">
+              Consultar
+            </button>
+          </form>
+        )}
 
         {/* ERRO */}
         {erro && (
@@ -193,7 +212,7 @@ export default function Servicos({ onVoltar }: ServicosProps) {
         {/* QUANTIDADE */}
         {!carregando && !erro && (
           <p className="mb-3 text-sm text-gray-600">
-            Exibindo <strong>{servicosFiltrados.length}</strong> serviço(s)
+            Exibindo <strong>{servicos.length}</strong> serviço(s)
           </p>
         )}
 
@@ -212,7 +231,7 @@ export default function Servicos({ onVoltar }: ServicosProps) {
               </thead>
 
               <tbody className="divide-y divide-gray-100">
-                {servicosDaPagina.map((servico) => (
+                {!carregando && servicosDaPagina.map((servico) => (
                   <tr key={servico.id} className="transition hover:bg-gray-50">
                     <td className="px-5 py-4 text-gray-600">{servico.id}</td>
                     <td className="px-5 py-4 font-medium text-gray-800">{servico.nome}</td>
@@ -251,15 +270,15 @@ export default function Servicos({ onVoltar }: ServicosProps) {
           {/* CARREGANDO / LISTA VAZIA / SEM RESULTADO */}
           {carregando ? (
             <p className="px-6 py-12 text-center text-sm text-gray-500">Carregando serviços...</p>
-          ) : !erro && servicosFiltrados.length === 0 && (
+          ) : !erro && servicos.length === 0 && (
             <p className="px-6 py-12 text-center text-sm font-medium text-gray-700">
-              {servicos.length === 0 ? 'Nenhum serviço cadastrado.' : 'Nenhum resultado encontrado!'}
+              Nenhum serviço encontrado!
             </p>
           )}
         </div>
 
         {/* PAGINAÇÃO */}
-        {totalPaginas > 1 && (
+        {!carregando && totalPaginas > 1 && (
           <div className="mt-4 flex items-center justify-end gap-2 text-sm">
             <button
               type="button"

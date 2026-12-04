@@ -44,7 +44,9 @@ export async function listarServicos({ nome = '', descricao = '' } = {}): Promis
   const resposta = await requisitar(
     `${API_URL}/servicos${query ? `?${query}` : ''}`,
     { cache: 'no-store' }
-  )
+  ).catch(() => {
+    throw new Error('Erro de conexão. Tente novamente mais tarde.')
+  })
   if (!resposta.ok) return tratarErro(resposta, 'Não foi possível carregar os serviços.')
   const servicos: ServicoBackend[] = await resposta.json()
   return servicos.map(normalizarServico)
