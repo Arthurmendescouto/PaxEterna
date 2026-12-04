@@ -140,7 +140,9 @@ export async function atualizarCompra(id: number, dados: CompraFormulario): Prom
 /**
  * [RF011] Remove uma compra pelo ID.
  */
-export async function removerCompra(id: number): Promise<void> {
+export async function removerCompra(id: number): Promise<string> {
   const resposta = await requisitar(`${API_URL}/compras/${id}`, { method: 'DELETE' })
   if (!resposta.ok) return tratarErro(resposta, 'Não foi possível remover a compra.')
+  const { message }: { message: string } = await resposta.json()
+  return message
 }
