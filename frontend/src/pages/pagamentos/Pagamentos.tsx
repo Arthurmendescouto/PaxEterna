@@ -217,6 +217,11 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
     event.preventDefault()
     const valorNumerico = Number(valor)
 
+    if (!pagamentoEmEdicao && (!vinculoId || !valor || !dataPagamento || !formaPagamento)) {
+      setErroFormulario('Preencha todos os campos obrigatórios!')
+      return
+    }
+
     if (!dataPagamento) {
       setErroFormulario('Informe a data do pagamento.')
       return
@@ -237,7 +242,9 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
       !Number.isFinite(valorNumerico) ||
       valorNumerico <= 0
     ) {
-      setErroFormulario('Preencha todos os campos obrigatórios com valores válidos.')
+      setErroFormulario(pagamentoEmEdicao
+        ? 'Preencha todos os campos obrigatórios com valores válidos.'
+        : 'Valor inválido!')
       return
     }
 
@@ -294,7 +301,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
           cpfPagador,
         })
         setPagamentos((atuais) => [pagamentoCriado, ...atuais])
-        setMensagemSucesso('Pagamento cadastrado com sucesso!')
+        setMensagemSucesso('Operação realizada com sucesso!')
       }
 
       fecharCadastro()
@@ -558,6 +565,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
         >
           <form
             onSubmit={salvarPagamento}
+            noValidate={!pagamentoEmEdicao}
             className="flex max-h-[calc(100dvh-3rem)] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-xl"
           >
             <div className="flex items-center gap-3 px-6 py-5">

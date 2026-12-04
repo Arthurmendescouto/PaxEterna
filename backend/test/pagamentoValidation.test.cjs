@@ -67,7 +67,7 @@ test("exige data válida e forma de pagamento no cadastro", async () => {
 
   const semData = await cadastrarPagamento({ ...dados, dataPagamento: "" });
   assert.equal(semData.status, 400);
-  assert.equal(semData.corpo.error, "Informe a data do pagamento.");
+  assert.equal(semData.corpo.error, "Preencha todos os campos obrigatórios!");
 
   const dataInvalida = await cadastrarPagamento({ ...dados, dataPagamento: "2026-02-31" });
   assert.equal(dataInvalida.status, 400);
@@ -75,5 +75,5 @@ test("exige data válida e forma de pagamento no cadastro", async () => {
 
   const semForma = await cadastrarPagamento({ ...dados, formaPagamento: "" });
   assert.equal(semForma.status, 400);
-  assert.equal(semForma.corpo.error, "Selecione a forma de pagamento.");
+  assert.equal(semForma.corpo.error, "Preencha todos os campos obrigatórios!");
 });

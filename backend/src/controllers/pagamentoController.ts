@@ -145,11 +145,15 @@ export async function buscarPagamento(req: Request, res: Response) {
   }
 }
 
-// [RF] Cadastrar pagamento
+// [RF021] Cadastrar pagamento
 export async function cadastrarPagamento(req: Request, res: Response) {
-  const { tipo, fk_id, cpfPagador, valor, dataPagamento, formaPagamento, status } = req.body;
+  const { tipo, fk_id, cpfPagador, valor, dataPagamento, formaPagamento, status } = req.body ?? {};
 
-  if (!tipo || !fk_id || valor === undefined || !status) {
+  const faltamCamposDoAvulso = tipo === "avulso" &&
+    [valor, dataPagamento, formaPagamento].some(
+      (campo) => campo === undefined || campo === null || campo === ""
+    );
+  if (!tipo || !fk_id || valor === undefined || !status || faltamCamposDoAvulso) {
     return res.status(400).json({ error: "Preencha todos os campos obrigatórios!" });
   }
 
