@@ -1,6 +1,15 @@
 import { Request, Response } from "express";
 import * as servicoModel from "../models/servicoModel";
 
+function responderNomeDuplicado(error: unknown, res: Response): boolean {
+  if (!(error instanceof Error) || !("code" in error) || error.code !== "ER_DUP_ENTRY") {
+    return false;
+  }
+
+  res.status(409).json({ error: "Um serviço com o mesmo nome exato já existe!" });
+  return true;
+}
+
 // [RF020] Lista o catálogo ou consulta por nome e descrição.
 export const listarServicos = async (req: Request, res: Response) => {
   const { nome, descricao } = req.query;
@@ -44,6 +53,7 @@ function validarServico(body: { nome?: unknown; valor?: unknown; descricao?: unk
   return { nome: nomeServico, valor: Number(valorInformado).toFixed(2), descricao };
 }
 
+// [RF017] Cadastra um serviço com nome único no catálogo.
 export const cadastrarServico = async (req: Request, res: Response) => {
   const dados = validarServico(req.body);
   if ("error" in dados) return res.status(400).json(dados);
@@ -55,6 +65,7 @@ export const cadastrarServico = async (req: Request, res: Response) => {
       servico,
     });
   } catch (error) {
+    if (responderNomeDuplicado(error, res)) return;
     console.error("Erro ao cadastrar serviço:", error);
     return res.status(500).json({ error: "Erro de conexão. Tente novamente mais tarde." });
   }
@@ -81,6 +92,7 @@ export const atualizarServico = async (req: Request, res: Response) => {
       servico,
     });
   } catch (error) {
+    if (responderNomeDuplicado(error, res)) return;
     console.error("Erro ao atualizar serviço:", error);
     return res.status(500).json({ error: "Erro de conexão. Tente novamente mais tarde." });
   }
