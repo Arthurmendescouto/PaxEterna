@@ -34,6 +34,13 @@ function validarServico(body: { nome?: unknown; valor?: unknown; descricao?: unk
   servicoModel.ServicoInput | { error: string } {
   const { nome, valor, descricao } = body ?? {};
   const nomeServico = typeof nome === "string" ? nome.trim() : "";
+  if (
+    nome == null || (typeof nome === "string" && nomeServico === "") ||
+    valor == null || (typeof valor === "string" && valor.trim() === "")
+  ) {
+    return { error: "Preencha todos os campos obrigatórios!" };
+  }
+
   if (!nomeServico || [...nomeServico].length > 100) {
     return { error: "Informe um nome de até 100 caracteres." };
   }
@@ -43,7 +50,7 @@ function validarServico(body: { nome?: unknown; valor?: unknown; descricao?: unk
     : "";
   // O valor deve caber em DECIMAL(7,2) UNSIGNED sem arredondamento.
   if (!/^0*\d{1,5}(?:\.\d{1,2})?$/.test(valorInformado)) {
-    return { error: "Informe um valor de 0 a 99999.99 com até duas casas decimais." };
+    return { error: "Valor inválido!" };
   }
 
   if (descricao != null && (typeof descricao !== "string" || Buffer.byteLength(descricao, "utf8") > 65535)) {
@@ -71,6 +78,7 @@ export const cadastrarServico = async (req: Request, res: Response) => {
   }
 };
 
+// [RF018] Atualiza nome, descrição e valor de um serviço.
 export const atualizarServico = async (req: Request, res: Response) => {
   const { id_recurso } = req.params;
   const idRecurso = Number(id_recurso);
