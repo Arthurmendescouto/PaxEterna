@@ -221,7 +221,7 @@ export async function cadastrarPagamento(req: Request, res: Response) {
   }
 }
 
-// [RF] Atualizar pagamento
+// [RF022] Atualizar pagamento
 export async function editarPagamento(req: Request, res: Response) {
   const { tipo } = req.params;
   const idPagamento = Number(req.params.id_pagamento);
@@ -234,10 +234,25 @@ export async function editarPagamento(req: Request, res: Response) {
     return res.status(400).json({ error: "ID do pagamento inválido." });
   }
 
-  const { valor, dataPagamento, formaPagamento, status } = req.body;
+  const { fk_id, valor, dataPagamento, formaPagamento, status } = req.body ?? {};
 
-  if (valor === undefined || !status) {
+  const faltamCamposDoAvulso = tipo === "avulso" &&
+    [valor, dataPagamento, formaPagamento].some(
+      (campo) => campo === undefined || campo === null || campo === ""
+    );
+  if (valor === undefined || !status || faltamCamposDoAvulso) {
     return res.status(400).json({ error: "Preencha todos os campos obrigatórios!" });
+  }
+
+  let idCompra: number | undefined;
+  if (tipo === "avulso" && fk_id !== undefined) {
+    if (fk_id === null || fk_id === "") {
+      return res.status(400).json({ error: "Preencha todos os campos obrigatórios!" });
+    }
+    if (typeof fk_id !== "number" || !Number.isSafeInteger(fk_id) || fk_id <= 0) {
+      return res.status(400).json({ error: "Vínculo inválido." });
+    }
+    idCompra = fk_id;
   }
 
   const erroCamposPagamento = validarCamposPagamento(dataPagamento, formaPagamento);
@@ -276,6 +291,7 @@ export async function editarPagamento(req: Request, res: Response) {
     }
 
     const pagamento = await atualizarPagamento(tipo, idPagamento, {
+      fk_id: idCompra,
       valor,
       cpfPagador,
       dataPagamento,
@@ -285,10 +301,13 @@ export async function editarPagamento(req: Request, res: Response) {
 
     if (!pagamento) return res.status(404).json({ error: "Pagamento não encontrado." });
     return res.status(200).json({
-      message: "Operação realizada com sucesso!",
+      message: tipo === "avulso" ? "Alteração realizada com sucesso!" : "Operação realizada com sucesso!",
       pagamento,
     });
   } catch (error) {
+    if (error instanceof PagamentoErro && error.codigo === "SEM_ALTERACAO") {
+      return res.status(409).json({ error: "O pagamento não foi alterado" });
+    }
     if (error instanceof PagamentoErro) return res.status(error.codigo === "SALDO_INSUFICIENTE" ? 409 : 404).json({ error: error.codigo === "SALDO_INSUFICIENTE" ? "O valor excede o saldo disponível da compra." : "Compra não encontrada." });
     console.error("Erro ao atualizar pagamento:", error);
     return res.status(500).json({ message: "Erro interno do servidor." });

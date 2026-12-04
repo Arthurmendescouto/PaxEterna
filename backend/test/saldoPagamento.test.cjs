@@ -37,3 +37,42 @@ test('rejeita alteração ou reativação que ultrapasse o saldo', async (t) => 
   await atualizarPagamento('avulso', 2, { ...dados, status: 'cancelado' });
   assert.equal(gravou(), true);
 });
+
+test('a troca de compra valida o saldo do destino antes de alterar o vínculo', async (t) => {
+  const atual = {
+    id: 1, cpf_pagador: '52998224725', valor: '30.00',
+    data_pagamento: dados.dataPagamento, forma_pagamento: 'pix', status: 'pago',
+  };
+  const consultas = [];
+  let saldoOcupado = '75.00';
+  const connection = {
+    beginTransaction: async () => {}, commit: async () => {},
+    rollback: async () => {}, release: () => {},
+    execute: async (sql, parametros) => {
+      consultas.push({ sql, parametros });
+      if (sql.includes('FROM Pagamento_avulso') && sql.includes('FOR UPDATE')) return [[atual]];
+      if (sql.includes('SELECT valor_total')) return [[{ valor_total: '100.00' }]];
+      if (sql.includes('SELECT COALESCE(SUM')) return [[{ total: saldoOcupado }]];
+      return [{ affectedRows: 1 }];
+    },
+  };
+  t.mock.method(pool, 'getConnection', async () => connection);
+  t.mock.method(pool, 'query', async () => [[{ id_pagamento: 2 }]]);
+
+  const alteracao = { ...dados, fk_id: 3, valor: 30 };
+  const ehAtualizacao = ({ sql }) => sql.includes('UPDATE Pagamento_avulso');
+  await assert.rejects(atualizarPagamento('avulso', 2, alteracao), { codigo: 'SALDO_INSUFICIENTE' });
+  assert.equal(consultas.some(ehAtualizacao), false);
+
+  saldoOcupado = '70.00';
+  await atualizarPagamento('avulso', 2, alteracao);
+  assert.deepEqual(consultas.find(({ sql }) => sql.includes('SELECT COALESCE(SUM')).parametros, [3, 2]);
+  assert.deepEqual(consultas.find(ehAtualizacao).parametros, [3, atual.cpf_pagador, 30, dados.dataPagamento, 'pix', 'pago', 2]);
+
+  consultas.length = 0;
+  await assert.rejects(
+    atualizarPagamento('avulso', 2, { ...alteracao, fk_id: 1 }),
+    { codigo: 'SEM_ALTERACAO' }
+  );
+  assert.equal(consultas.some(ehAtualizacao), false);
+});

@@ -39,4 +39,4 @@ export interface PagamentoFormulario {
   status: StatusPagamento
 }
 
-export type PagamentoAtualizacao = Omit<PagamentoFormulario, 'tipo' | 'fk_id'>
+export type PagamentoAtualizacao = Omit<PagamentoFormulario, 'tipo' | 'fk_id'> & { fk_id?: number }

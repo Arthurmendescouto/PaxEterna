@@ -108,7 +108,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
   }, [busca, atualizacao])
 
   useEffect(() => {
-    if (!cadastroAberto || pagamentoEmEdicao) return
+    if (!cadastroAberto || pagamentoEmEdicao?.tipo === 'assinatura') return
 
     let cancelada = false
     setCarregandoVinculos(true)
@@ -162,9 +162,17 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
 
   const totalPaginas = Math.max(1, Math.ceil(pagamentos.length / PAGAMENTOS_POR_PAGINA))
   const paginaAtual = Math.min(pagina, totalPaginas)
-  const saldoCompraSelecionada = vinculos.find(
-    (vinculo) => String(vinculo.id) === vinculoId
-  )?.valor
+  const permiteVinculoCompra = pagamentoEmEdicao?.tipo !== 'assinatura'
+  const exigeSaldo = pagamentoEmEdicao?.status !== 'cancelado'
+  const saldoParaPagamento = (vinculo: VinculoPagamento) => {
+    if (pagamentoEmEdicao?.idCompra === vinculo.id && pagamentoEmEdicao.status === 'pago') {
+      // O saldo da compra já desconta o valor deste mesmo pagamento.
+      return (Math.round(vinculo.valor * 100) + Math.round(pagamentoEmEdicao.valor * 100)) / 100
+    }
+    return vinculo.valor
+  }
+  const compraSelecionada = vinculos.find((vinculo) => String(vinculo.id) === vinculoId)
+  const saldoCompraSelecionada = compraSelecionada ? saldoParaPagamento(compraSelecionada) : undefined
   const pagamentosDaPagina = pagamentos.slice(
     (paginaAtual - 1) * PAGAMENTOS_POR_PAGINA,
     paginaAtual * PAGAMENTOS_POR_PAGINA
@@ -220,8 +228,8 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
     setFormaPagamento(pagamento.formaPagamento ?? '')
     setDataPagamento(pagamento.dataPagamento ?? '')
     setVinculos([])
-    setVinculoId('')
-    setCarregandoVinculos(false)
+    setVinculoId(pagamento.idCompra ? String(pagamento.idCompra) : '')
+    setCarregandoVinculos(pagamento.tipo === 'avulso')
     setErroFormulario('')
     setMensagemSucesso('')
     setErro('')
@@ -241,7 +249,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
     event.preventDefault()
     const valorNumerico = Number(valor)
 
-    if (!pagamentoEmEdicao && (!vinculoId || !valor || !dataPagamento || !formaPagamento)) {
+    if (permiteVinculoCompra && (!vinculoId || !valor || !dataPagamento || !formaPagamento)) {
       setErroFormulario('Preencha todos os campos obrigatórios!')
       return
     }
@@ -266,14 +274,13 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
       !Number.isFinite(valorNumerico) ||
       valorNumerico <= 0
     ) {
-      setErroFormulario(pagamentoEmEdicao
-        ? 'Preencha todos os campos obrigatórios com valores válidos.'
-        : 'Valor inválido!')
+      setErroFormulario('Valor inválido!')
       return
     }
 
     if (
-      !pagamentoEmEdicao &&
+      permiteVinculoCompra &&
+      exigeSaldo &&
       saldoCompraSelecionada !== undefined &&
       valorNumerico > saldoCompraSelecionada
     ) {
@@ -281,7 +288,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
       return
     }
 
-    if (!pagamentoEmEdicao && (!vinculoId || !Number.isSafeInteger(Number(vinculoId)))) {
+    if (permiteVinculoCompra && (!Number.isSafeInteger(Number(vinculoId)) || Number(vinculoId) <= 0)) {
       setErroFormulario('Selecione uma compra para vincular ao pagamento.')
       return
     }
@@ -303,13 +310,15 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
           pagamentoEmEdicao.id,
           {
             ...dadosPagamento,
-            ...(pagamentoEmEdicao.tipo === 'avulso' ? { cpfPagador } : {}),
+            ...(permiteVinculoCompra ? { cpfPagador, fk_id: Number(vinculoId) } : {}),
           }
         )
         setPagamentoSelecionado((atual) =>
           atual && mesmaChave(atual, pagamentoAtualizado) ? pagamentoAtualizado : atual
         )
-        setMensagemSucesso('Pagamento atualizado com sucesso!')
+        setMensagemSucesso(permiteVinculoCompra
+          ? 'Alteração realizada com sucesso!'
+          : 'Pagamento atualizado com sucesso!')
       } else {
         await cadastrarPagamento({
           ...dadosPagamento,
@@ -583,7 +592,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
         >
           <form
             onSubmit={salvarPagamento}
-            noValidate={!pagamentoEmEdicao}
+            noValidate={permiteVinculoCompra}
             className="flex max-h-[calc(100dvh-3rem)] w-full max-w-lg flex-col overflow-hidden rounded-xl bg-white shadow-xl"
           >
             <div className="flex items-center gap-3 px-6 py-5">
@@ -603,7 +612,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
             </div>
 
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-2">
-              {!pagamentoEmEdicao && (
+              {permiteVinculoCompra && (
                 <div>
                   <label htmlFor="pagamento-vinculo" className="mb-1 block text-sm font-medium text-gray-700">
                     Compra <span className="text-red-600">*</span>
@@ -616,7 +625,9 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                       const vinculoSelecionado = vinculos.find(
                         (vinculo) => String(vinculo.id) === event.target.value
                       )
-                      if (vinculoSelecionado) setValor(String(vinculoSelecionado.valor))
+                      if (!pagamentoEmEdicao && vinculoSelecionado) {
+                        setValor(String(vinculoSelecionado.valor))
+                      }
                     }}
                     disabled={carregandoVinculos || vinculos.length === 0}
                     required
@@ -629,25 +640,29 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                           ? 'Nenhuma compra disponível'
                           : 'Selecione uma compra'}
                     </option>
-                    {vinculos.map((vinculo) => (
-                      <option key={vinculo.id} value={vinculo.id} disabled={vinculo.valor <= 0}>
-                        Compra #{vinculo.id}
-                        {' · '}
-                        {formatarData(vinculo.dataInicio)}
-                        {' · '}
-                        {formatarValor(vinculo.valor)}
-                        {vinculo.valor <= 0 ? ' · sem saldo disponível' : ''}
-                      </option>
-                    ))}
+                    {vinculos.map((vinculo) => {
+                      const saldo = saldoParaPagamento(vinculo)
+                      const semSaldo = exigeSaldo && saldo <= 0
+                      return (
+                        <option key={vinculo.id} value={vinculo.id} disabled={semSaldo}>
+                          Compra #{vinculo.id}
+                          {' · '}
+                          {formatarData(vinculo.dataInicio)}
+                          {' · '}
+                          {formatarValor(saldo)}
+                          {semSaldo ? ' · sem saldo disponível' : ''}
+                        </option>
+                      )
+                    })}
                   </select>
                   {!carregandoVinculos && vinculos.length === 0 && (
                     <p className="mt-1 text-xs text-amber-700">
                       Não há compras disponíveis para pagamento.
                     </p>
                   )}
-                  {vinculos.length > 0 && (
+                  {vinculos.length > 0 && exigeSaldo && (
                     <p className="mt-1 text-xs text-gray-500">
-                      O valor pode ser parcial, mas não pode ultrapassar o saldo restante da compra.
+                      O valor pode ser parcial e deve respeitar o saldo disponível para este pagamento.
                     </p>
                   )}
                 </div>
@@ -715,7 +730,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
                   value={valor}
                   onChange={(event) => setValor(event.target.value)}
                   min="0.01"
-                  max={!pagamentoEmEdicao ? saldoCompraSelecionada : undefined}
+                  max={exigeSaldo ? saldoCompraSelecionada : undefined}
                   step="0.01"
                   required
                   className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
@@ -780,7 +795,7 @@ export default function Pagamentos({ onVoltar }: PagamentosProps) {
               </button>
               <button
                 type="submit"
-                disabled={salvando}
+                disabled={salvando || (permiteVinculoCompra && carregandoVinculos)}
                 className="cursor-pointer rounded-md bg-[#2d5082] px-5 py-2 text-sm font-medium text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {salvando
